@@ -215,8 +215,14 @@ def composite_verify(ed_pk: bytes, slh_pk: bytes, msg: bytes, sigs: dict) -> boo
         return False
 
 
-def aead_seal(key: bytes, ad: bytes, plaintext: bytes) -> bytes:
-    nonce = os.urandom(12)
+def aead_seal(
+    key: bytes, ad: bytes, plaintext: bytes, *, nonce: bytes | None = None
+) -> bytes:
+    """Seal with a fresh nonce, or an explicit nonce for deterministic tests."""
+    if nonce is None:
+        nonce = os.urandom(12)
+    if len(nonce) != 12:
+        raise ValueError("ChaCha20-Poly1305 nonce must be 12 bytes")
     return nonce + ChaCha20Poly1305(key).encrypt(nonce, plaintext, ad)
 
 

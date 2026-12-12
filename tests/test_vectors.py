@@ -1,6 +1,5 @@
 """Consumers for every published language-neutral foundational vector."""
 import unittest
-from unittest.mock import patch
 
 from lateo_poc.crypto_core import (
     H256,
@@ -218,11 +217,7 @@ class AeadVectorTests(unittest.TestCase):
                 if vector["operation"] == "seal_and_open":
                     nonce = bytes.fromhex(inputs["nonce_hex"])
                     plaintext = bytes.fromhex(inputs["plaintext_hex"])
-                    with patch(
-                        "lateo_poc.crypto_core.os.urandom", return_value=nonce
-                    ) as random_bytes:
-                        blob = aead_seal(key, ad, plaintext)
-                    random_bytes.assert_called_once_with(12)
+                    blob = aead_seal(key, ad, plaintext, nonce=nonce)
                     self.assertEqual(blob.hex(), expected["blob_hex"])
                     self.assertEqual(blob[:12], nonce)
                     self.assertEqual(blob[12:-16].hex(), expected["ciphertext_hex"])
@@ -233,6 +228,10 @@ class AeadVectorTests(unittest.TestCase):
                         aead_open(key, ad, bytes.fromhex(inputs["blob_hex"]))
                 else:
                     self.fail(f"Unknown operation: {vector['operation']}")
+
+    def test_explicit_nonce_must_be_12_bytes(self):
+        with self.assertRaises(ValueError):
+            aead_seal(b"\x00" * 32, b"", b"", nonce=b"\x00" * 11)
 
 
 if __name__ == "__main__":
