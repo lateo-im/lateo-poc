@@ -1,0 +1,7 @@
+# Cache generate da Python
+__pycache__/
+*.py[cod]
+
+# Sorgente e build locali documentati nel README
+/liboqs/
+/liboqs-build/
