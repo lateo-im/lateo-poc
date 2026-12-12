@@ -41,6 +41,38 @@ M = 2           # POC: refresh McEliece ogni 2 epoche (messaggio 6, 12, ...)
 MAX_TEXT = 64 * 1024
 
 
+class ProtocolTestHooks:
+    """Test-only protocol dependencies; production callers must leave them unset.
+
+    Every dependency is required so a test cannot silently retain a randomized
+    production operation while appearing to be fully deterministic.
+    """
+
+    def __init__(self, *, entropy, nonce, curve, ed_sig, kem, slh_sig):
+        self.entropy = entropy
+        self.nonce = nonce
+        self.curve = curve
+        self.ed_sig = ed_sig
+        self.kem = kem
+        self.slh_sig = slh_sig
+
+
+class _ProductionHooks:
+    entropy = staticmethod(os.urandom)
+    nonce = staticmethod(os.urandom)
+    curve = Curve
+    ed_sig = EdSig
+    kem = Kem
+    slh_sig = SlhSig
+
+
+_PRODUCTION_HOOKS = _ProductionHooks()
+
+
+def _resolve_hooks(test_hooks):
+    return _PRODUCTION_HOOKS if test_hooks is None else test_hooks
+
+
 class LateoError(Exception):
     pass
 
@@ -107,11 +139,11 @@ def decode_blob(blob: str) -> dict:
     return obj
 
 
-def _create_queue(relay: str) -> dict:
+def _create_queue(relay: str, *, entropy=os.urandom) -> dict:
     queue = {
-        "qid": os.urandom(32).hex(),
-        "write": os.urandom(32).hex(),
-        "read": os.urandom(32).hex(),
+        "qid": entropy(32).hex(),
+        "write": entropy(32).hex(),
+        "read": entropy(32).hex(),
     }
     rpc(
         relay,
@@ -205,30 +237,39 @@ def fetch_bundle(link: dict, consume_opk: bool = True) -> tuple[dict, dict | Non
 class Client:
     """Identità ROBUST generata localmente e pubblicata su un relay POC."""
 
-    def __init__(self, name: str, relay: str, opk_count: int = 8):
+    def __init__(
+        self,
+        name: str,
+        relay: str,
+        opk_count: int = 8,
+        *,
+        test_hooks: ProtocolTestHooks | None = None,
+    ):
         if opk_count < 1:
             raise ValueError("serve almeno una OPK")
         self.name = name
         self.relay = relay.rstrip("/")
         self.sessions = {}
+        self._test_hooks = test_hooks
+        self._hooks = _resolve_hooks(test_hooks)
 
-        self.ik_dh_pk, self.ik_dh_sk = Curve.generate()
-        self.spk_dh_pk, self.spk_dh_sk = Curve.generate()
-        self.ed_pk, self.ed_sk = EdSig.generate()
-        self.slh = SlhSig()
+        self.ik_dh_pk, self.ik_dh_sk = self._hooks.curve.generate()
+        self.spk_dh_pk, self.spk_dh_sk = self._hooks.curve.generate()
+        self.ed_pk, self.ed_sk = self._hooks.ed_sig.generate()
+        self.slh = self._hooks.slh_sig()
         self.slh_pk, self.slh_sk = self.slh.generate()
-        self.sntrup = Kem(ALG_IDS["kem_ntru"])
+        self.sntrup = self._hooks.kem(ALG_IDS["kem_ntru"])
         self.sntrup_pk, self.sntrup_sk = self.sntrup.generate()
-        self.mceliece = Kem(ALG_IDS["kem_code"])
+        self.mceliece = self._hooks.kem(ALG_IDS["kem_code"])
         self.mceliece_pk, self.mceliece_sk = self.mceliece.generate()
-        self.inbox = _create_queue(self.relay)
+        self.inbox = _create_queue(self.relay, entropy=self._hooks.entropy)
 
         self.opk_secrets = {}
         leaves = []
         opks = []
         for _ in range(opk_count):
-            opk_pk, opk_sk = Curve.generate()
-            opk_id = os.urandom(16).hex()
+            opk_pk, opk_sk = self._hooks.curve.generate()
+            opk_id = self._hooks.entropy(16).hex()
             self.opk_secrets[opk_id] = opk_sk
             item = {"id": opk_id, "dh": opk_pk.hex()}
             leaves.append(protocol_dumps(item))
@@ -258,7 +299,7 @@ class Client:
             "payload": payload,
             "signature": composite_sign(self.ed_sk, self.slh, protocol_dumps(payload)),
         }
-        channel = os.urandom(32).hex()
+        channel = self._hooks.entropy(32).hex()
         self.link = {
             "v": 1,
             "profile": PROFILE_ROBUST,
@@ -283,8 +324,8 @@ class Client:
             raise ProtocolError("il POC richiede lo stesso relay per i due client")
         static, opk = fetch_bundle(peer_link, consume_opk=True)
         payload = static["payload"]
-        reply = _create_queue(self.relay)
-        ek_pk, ek_sk = Curve.generate()
+        reply = _create_queue(self.relay, entropy=self._hooks.entropy)
+        ek_pk, ek_sk = self._hooks.curve.generate()
 
         peer_ik = bytes.fromhex(payload["identity"]["dh"])
         peer_spk = bytes.fromhex(payload["spk"]["dh"])
@@ -295,10 +336,10 @@ class Client:
             Curve.dh(ek_sk, peer_spk),
             Curve.dh(ek_sk, peer_opk),
         ]
-        ct_s, ss_s = Kem(ALG_IDS["kem_ntru"]).encap(
+        ct_s, ss_s = self._hooks.kem(ALG_IDS["kem_ntru"]).encap(
             bytes.fromhex(payload["spk"]["sntrup"])
         )
-        ct_m, ss_m = Kem(ALG_IDS["kem_code"]).encap(
+        ct_m, ss_m = self._hooks.kem(ALG_IDS["kem_code"]).encap(
             bytes.fromhex(payload["mceliece"])
         )
         root, transcript = combine_root(
@@ -334,7 +375,10 @@ class Client:
             root, salt=transcript, info=b"lateo/v1/init-aead", length=32
         )
         ciphertext = aead_seal(
-            init_key, protocol_dumps(header), pad(protocol_dumps(body))
+            init_key,
+            protocol_dumps(header),
+            pad(protocol_dumps(body)),
+            nonce=self._hooks.nonce(12),
         )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
@@ -357,6 +401,7 @@ class Client:
             peer_dh_pk=peer_spk,
             send_queue=_public_queue(payload["inbox"]),
             recv_queue=reply,
+            test_hooks=self._test_hooks,
         )
         session.last_init_blob = blob
         self.sessions[session.sid.hex()] = session
@@ -402,8 +447,8 @@ class Client:
             Curve.dh(self.spk_dh_sk, ek_a),
             Curve.dh(opk_sk, ek_a),
         ]
-        ss_s = Kem(ALG_IDS["kem_ntru"], self.sntrup_sk).decap(ct_s)
-        ss_m = Kem(ALG_IDS["kem_code"], self.mceliece_sk).decap(ct_m)
+        ss_s = self._hooks.kem(ALG_IDS["kem_ntru"], self.sntrup_sk).decap(ct_s)
+        ss_m = self._hooks.kem(ALG_IDS["kem_code"], self.mceliece_sk).decap(ct_m)
         root, transcript = combine_root(
             link=self.link,
             bundle=self.static,
@@ -441,7 +486,7 @@ class Client:
 
         alice_static, _ = fetch_bundle(alice_link, consume_opk=False)
         alice_payload = alice_static["payload"]
-        session_inbox = _create_queue(self.relay)
+        session_inbox = _create_queue(self.relay, entropy=self._hooks.entropy)
         session = Session(
             relay=self.relay,
             initiator=False,
@@ -455,6 +500,7 @@ class Client:
             peer_dh_pk=ek_a,
             send_queue=reply,
             recv_queue=session_inbox,
+            test_hooks=self._test_hooks,
         )
         session.send_ready()
         del self.opk_secrets[opk_id]
@@ -479,8 +525,11 @@ class Session:
         peer_dh_pk: bytes,
         send_queue: dict,
         recv_queue: dict,
+        test_hooks: ProtocolTestHooks | None = None,
     ):
         self.relay = relay
+        self._test_hooks = test_hooks
+        self._hooks = _resolve_hooks(test_hooks)
         self.initiator = initiator
         self.transcript = transcript
         self.sid = H256(b"lateo/v1/session-id" + root)[:16]
@@ -558,7 +607,10 @@ class Session:
             "queue": _public_queue(self.recv_queue),
         }
         ciphertext = aead_seal(
-            self.ready_key, protocol_dumps(header), pad(protocol_dumps(body))
+            self.ready_key,
+            protocol_dumps(header),
+            pad(protocol_dumps(body)),
+            nonce=self._hooks.nonce(12),
         )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
@@ -623,16 +675,18 @@ class Session:
         new_dh_pk = None
         dh_secret = None
         if self.need_dh_send:
-            new_dh_pk, new_dh_sk = Curve.generate()
+            new_dh_pk, new_dh_sk = self._hooks.curve.generate()
             dh_secret = Curve.dh(new_dh_sk, self.peer_dh_pk)
             chain = self._mix_dh(chain, dh_secret, new_dh_pk)
 
         ct_s = ct_m = b""
         ss_s = ss_m = b""
         if n % EPOCH == 0:
-            ct_s, ss_s = Kem(ALG_IDS["kem_ntru"]).encap(self.peer_sntrup_pk)
+            ct_s, ss_s = self._hooks.kem(ALG_IDS["kem_ntru"]).encap(
+                self.peer_sntrup_pk
+            )
             if n % (EPOCH * M) == 0:
-                ct_m, ss_m = Kem(ALG_IDS["kem_code"]).encap(
+                ct_m, ss_m = self._hooks.kem(ALG_IDS["kem_code"]).encap(
                     self.peer_mceliece_pk
                 )
             chain = self._mix_pq(chain, n, ct_s, ct_m, ss_s, ss_m)
@@ -657,7 +711,10 @@ class Session:
         }
         message_key, next_chain = self._message_keys(chain)
         ciphertext = aead_seal(
-            message_key, protocol_dumps(header), pad(protocol_dumps(body))
+            message_key,
+            protocol_dumps(header),
+            pad(protocol_dumps(body)),
+            nonce=self._hooks.nonce(12),
         )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
@@ -720,11 +777,13 @@ class Session:
             chain = self._mix_dh(chain, dh_secret, new_peer_dh)
         ss_s = ss_m = b""
         if ct_s:
-            ss_s = Kem(ALG_IDS["kem_ntru"], self.own_sntrup_sk).decap(ct_s)
+            ss_s = self._hooks.kem(ALG_IDS["kem_ntru"], self.own_sntrup_sk).decap(
+                ct_s
+            )
             if ct_m:
-                ss_m = Kem(ALG_IDS["kem_code"], self.own_mceliece_sk).decap(
-                    ct_m
-                )
+                ss_m = self._hooks.kem(
+                    ALG_IDS["kem_code"], self.own_mceliece_sk
+                ).decap(ct_m)
             chain = self._mix_pq(chain, n, ct_s, ct_m, ss_s, ss_m)
         message_key, next_chain = self._message_keys(chain)
         try:

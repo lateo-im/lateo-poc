@@ -89,13 +89,33 @@ Eseguire i test:
 python3 -m unittest discover -s tests -v
 ```
 
-Risultato della validazione del 12 dicembre 2026: **17 test superati**, inclusi determinismo e canonicalità CBOR, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
+Risultato della validazione del 12 dicembre 2026: **21 test superati**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
 
 ## Foundational test vectors
 
 Versioned language-neutral manifests are published under [`test-vectors/robust/`](test-vectors/robust/README.md). The Python suite consumes every entry, including negative cases. JSON is restricted to the vector manifests; protocol objects represented in those files are still encoded with deterministic CBOR before cryptographic use.
 
 Each vector identifies its origin. Upstream standard vectors cite their source, while Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness. Fixed keys and shared secrets are explicitly marked as public test-only material. The [vector format documentation](test-vectors/robust/README.md) specifies the manifest schema, binary encodings, operations, and expected error categories for independent consumers.
+
+## Deterministic protocol testing
+
+`Client` and `Session` accept a keyword-only `test_hooks` argument at the Python protocol boundary. Leaving it unset selects the original production providers: secure X25519 and Ed25519 generation, liboqs KEM and SLH-DSA operations, and `os.urandom` for queue material and AEAD nonces. `aead_seal()` likewise retains its secure 12-byte `os.urandom` default while accepting an explicit nonce for fixed-input tests. No process-wide randomness source is replaced, and no deterministic key generation is available through the production providers.
+
+`ProtocolTestHooks` requires every entropy, nonce, classical-key, KEM, and SLH-DSA dependency explicitly. Its deterministic providers live in `tests/deterministic.py`, outside the production package, so a partially deterministic production configuration cannot be selected accidentally. The internal fixture `tests/fixtures/protocol-randomness.json` contains public test-only seeds, keys, ciphertexts, shared secrets, and signatures. It is not a stable language-neutral vector format and must never be used as key material or configuration for a real client.
+
+### Why recorded PQ fixtures are necessary
+
+The investigation used the pinned liboqs commit and `liboqs-python` 0.16.0.2 documented above. Both configured KEMs report `length_keypair_seed == 0`, so the binding's generic `generate_keypair_seed()` method is not available for either algorithm. The public Python KEM API exposes randomized `encap_secret()` but no deterministic encapsulation method. In particular, the native Classic McEliece derandomized symbol is not exposed by this binding; the test suite does not bypass it with private `ctypes` calls. The same recorded SLH-DSA key and message also produced different valid signatures, confirming that signing needs recorded outputs for repeatable bundles. Global liboqs random-byte switching was not used.
+
+The fixture adapter replays recorded KEM keypairs, encapsulations, and SLH-DSA signatures. Real liboqs decapsulation and signature verification still check that the recordings are consistent, but randomized PQ generation, signing, and encapsulation do not occur in the deterministic scenario. Alice and Bob deliberately reuse the recorded public test-only KEM and SLH-DSA keypairs to keep the fixture bounded; this is a fixture simplification, not a protocol recommendation.
+
+### Coverage and limits
+
+- `tests/test_determinism.py` runs two fresh clients and sessions from identical fixed inputs. It compares bundle and link encodings, the handshake transcript and initial chains, init and ready envelopes, six messages in each direction, DH and PQ ratchet events, and final mirrored chain state. These assertions cover deterministic protocol composition and state transitions, not independent cryptographic correctness.
+- Real KEM decapsulation and SLH-DSA verification in that scenario remain liboqs-dependent checks of the recorded material. They are not a substitute for fresh primitive round-trips.
+- `tests/test_poc.py` remains the separate real-primitive integration suite: every run generates fresh keys and signatures, performs fresh KEM encapsulation/decapsulation, uses secure nonces, and exchanges messages through the real HTTP relay.
+- `tests/test_vectors.py` now supplies AEAD nonces directly instead of monkeypatching `os.urandom`.
+- The internal recorded fixture does not publish handshake or ratchet vectors, prove interoperability with another implementation, or expand coverage to out-of-order delivery and skipped keys. Those remain separate work items.
 
 ## CI
 
@@ -115,7 +135,8 @@ Sorgente e build di liboqs restano nella directory temporanea del runner e non v
 8. assenza delle chiavi private nel bundle pubblicato;
 9. rifiuto di profilo incoerente e sostituzione/downgrade di un algoritmo;
 10. rimozione OPK dopo lo scarico;
-11. rifiuto di fingerprint errata e di replay.
+11. rifiuto di fingerprint errata e di replay;
+12. ripetibilità di handshake, ready, envelope bidirezionali e stato del ratchet con hook espliciti e fixture PQ pubbliche riservate ai test.
 
 ## Struttura
 
@@ -130,8 +151,14 @@ lateo_poc/
 demo.py              # scenario Alice/Bob
 requirements.txt
 tests/
+├── deterministic.py           # provider deterministici esclusivamente per test
+├── fixtures/
+│   └── protocol-randomness.json
+├── test_determinism.py
 ├── test_poc.py
-└── test_serialization.py
+├── test_serialization.py
+├── test_vectors.py
+└── vector_support.py
 LICENSE              # AGPL-3.0
 ```
 
