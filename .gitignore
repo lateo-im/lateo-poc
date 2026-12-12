@@ -5,3 +5,6 @@ __pycache__/
 # Sorgente e build locali documentati nel README
 /liboqs/
 /liboqs-build/
+
+# Archivi dei sorgenti scaricati dal bootstrap (vedi README)
+/downloads/
