@@ -14,6 +14,7 @@ from lateo_poc.merkle import build_root, path_for, verify_path
 from lateo_poc.serialization import protocol_dumps, protocol_loads
 from vector_support import (
     ERROR_TYPES,
+    MANIFEST_FORMATS,
     VECTOR_FILES,
     VECTOR_ROOT,
     load_manifest,
@@ -31,12 +32,12 @@ class ManifestTests(unittest.TestCase):
         for component in VECTOR_FILES:
             with self.subTest(component=component):
                 manifest = load_manifest(component)
-                self.assertEqual(manifest["format"], "lateo-robust-foundational-vectors")
+                self.assertEqual(manifest["format"], MANIFEST_FORMATS[component])
                 self.assertEqual(manifest["version"], 1)
                 self.assertEqual(manifest["component"], component)
                 self.assertIn("not independent proof", manifest["notice"])
                 self.assertTrue(manifest["vectors"])
-                if component in {"hkdf", "combiner", "aead"}:
+                if component in {"hkdf", "combiner", "aead", "handshake"}:
                     self.assertIn("public test-only", manifest["secret_material"])
                 for vector in manifest["vectors"]:
                     identifier = vector["id"]

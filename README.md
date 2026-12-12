@@ -99,11 +99,11 @@ Eseguire i test:
 python3 -m unittest discover -s tests -v
 ```
 
-Risultato della validazione del 12 dicembre 2026: **21 test superati**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
+Risultato della validazione del 12 dicembre 2026: **30 test superati**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, vettori end-to-end dell'handshake pubblicati e consumati dai test, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
 
-## Foundational test vectors
+## Test vectors
 
-Versioned language-neutral manifests are published under [`test-vectors/robust/`](test-vectors/robust/README.md). The Python suite consumes every entry, including negative cases. JSON is restricted to the vector manifests; protocol objects represented in those files are still encoded with deterministic CBOR before cryptographic use.
+Versioned language-neutral manifests are published under [`test-vectors/robust/`](test-vectors/robust/README.md) in two families: foundational manifests for the deterministic building blocks (deterministic CBOR, H256, HKDF, combiner, Merkle OPK commitments, padding, AEAD) and a protocol manifest for the complete end-to-end ROBUST handshake (bundle and link verification, DH and KEM inputs and outputs, transcript and root-key derivation, initial chains and session id, init and ready processing, and the wrong-fingerprint, algorithm-downgrade, ciphertext-tampering and OPK-reuse rejections). The Python suite consumes every entry, including negative cases. JSON is restricted to the vector manifests; protocol objects represented in those files are still encoded with deterministic CBOR before cryptographic use.
 
 Each vector identifies its origin. Upstream standard vectors cite their source, while Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness. Fixed keys and shared secrets are explicitly marked as public test-only material. The [vector format documentation](test-vectors/robust/README.md) specifies the manifest schema, binary encodings, operations, and expected error categories for independent consumers.
 
@@ -125,7 +125,8 @@ The fixture adapter replays recorded KEM keypairs, encapsulations, and SLH-DSA s
 - Real KEM decapsulation and SLH-DSA verification in that scenario remain liboqs-dependent checks of the recorded material. They are not a substitute for fresh primitive round-trips.
 - `tests/test_poc.py` remains the separate real-primitive integration suite: every run generates fresh keys and signatures, performs fresh KEM encapsulation/decapsulation, uses secure nonces, and exchanges messages through the real HTTP relay.
 - `tests/test_vectors.py` now supplies AEAD nonces directly instead of monkeypatching `os.urandom`.
-- The internal recorded fixture does not publish handshake or ratchet vectors, prove interoperability with another implementation, or expand coverage to out-of-order delivery and skipped keys. Those remain separate work items.
+- The published handshake vectors in `test-vectors/robust/handshake-v1.json` replay the complete handshake through the same hooks and the real relay against a fixed loopback address; `tests/test_handshake_vectors.py` consumes every entry, positive and negative.
+- The internal recorded fixture does not publish ratchet vectors, prove interoperability with another implementation, or expand coverage to out-of-order delivery and skipped keys. Those remain separate work items.
 
 ## CI
 
@@ -146,7 +147,8 @@ Sorgente, archivi e build di liboqs restano nella directory temporanea del runne
 9. rifiuto di profilo incoerente e sostituzione/downgrade di un algoritmo;
 10. rimozione OPK dopo lo scarico;
 11. rifiuto di fingerprint errata e di replay;
-12. ripetibilità di handshake, ready, envelope bidirezionali e stato del ratchet con hook espliciti e fixture PQ pubbliche riservate ai test.
+12. ripetibilità di handshake, ready, envelope bidirezionali e stato del ratchet con hook espliciti e fixture PQ pubbliche riservate ai test;
+13. vettori end-to-end dell'handshake pubblicati in formato language-neutral e consumati dai test: materiale pubblicato, derivazioni, envelope e i quattro rifiuti richiesti.
 
 ## Struttura
 
@@ -166,10 +168,12 @@ tests/
 ├── fixtures/
 │   └── protocol-randomness.json
 ├── test_determinism.py
+├── test_handshake_vectors.py  # consumer dei vettori handshake pubblicati
 ├── test_poc.py
 ├── test_serialization.py
 ├── test_vectors.py
 └── vector_support.py
+test-vectors/robust/           # manifest dei vettori (fondazionali + handshake)
 LICENSE              # AGPL-3.0
 ```
 

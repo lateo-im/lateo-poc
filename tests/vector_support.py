@@ -1,8 +1,15 @@
-"""Shared loading and validation helpers for published foundational vectors."""
+"""Shared loading and validation helpers for published vector manifests."""
 import json
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
+
+from lateo_poc.client import (
+    AuthenticationError,
+    FingerprintError,
+    ProfileError,
+    ProtocolError,
+)
 
 
 VECTOR_ROOT = Path(__file__).resolve().parents[1] / "test-vectors" / "robust"
@@ -14,6 +21,19 @@ VECTOR_FILES = {
     "merkle": "merkle-v1.json",
     "padding": "padding-v1.json",
     "aead": "aead-v1.json",
+    "handshake": "handshake-v1.json",
+}
+# Foundational manifests cover isolated building blocks; protocol manifests
+# cover composed end-to-end scenarios.
+MANIFEST_FORMATS = {
+    "deterministic-cbor": "lateo-robust-foundational-vectors",
+    "h256": "lateo-robust-foundational-vectors",
+    "hkdf": "lateo-robust-foundational-vectors",
+    "combiner": "lateo-robust-foundational-vectors",
+    "merkle": "lateo-robust-foundational-vectors",
+    "padding": "lateo-robust-foundational-vectors",
+    "aead": "lateo-robust-foundational-vectors",
+    "handshake": "lateo-robust-protocol-vectors",
 }
 ERROR_TYPES = {
     "invalid-cbor": ValueError,
@@ -21,6 +41,10 @@ ERROR_TYPES = {
     "invalid-authentication-path": ValueError,
     "invalid-padding": ValueError,
     "aead-authentication-failed": InvalidTag,
+    "fingerprint-mismatch": FingerprintError,
+    "algorithm-downgrade": ProfileError,
+    "init-authentication-failed": AuthenticationError,
+    "opk-already-consumed": ProtocolError,
 }
 
 
