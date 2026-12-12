@@ -30,6 +30,7 @@ Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 
 
 - Python 3.12;
 - compilatore C, CMake e Ninja;
+- `cbor2` 6.3.0;
 - `cryptography` 44.0.2;
 - `liboqs-python` 0.16.0.2;
 - shared library `liboqs` con i tre algoritmi necessari.
@@ -41,6 +42,16 @@ La validazione registrata usa `liboqs` **0.18.0-dev**, commit `b1cbbb105ca2e1822
 ```
 
 In questo snapshot l’identificatore pubblico SLH-DSA è `SLH_DSA_PURE_SHA2_192S`. Il binding 0.16.0.2 segnala un warning perché il numero di versione non coincide con liboqs 0.18.0-dev: i round-trip e tutti i test sono stati eseguiti realmente, ma per la beta occorre fissare una coppia di release ufficialmente compatibili ed eliminare il warning.
+
+## Serializzazione del protocollo e JSON del relay
+
+La precedente deviazione «JSON ordinato invece di CBOR deterministico» è rimossa. Link, bundle, payload firmati, foglie OPK, transcript, fingerprint, associated data AEAD e buste init, ready e messaggi usano **CBOR deterministico RFC 8949** tramite `protocol_dumps()` e `protocol_loads()` in `lateo_poc/serialization.py`.
+
+La libreria scelta è [cbor2](https://github.com/agronholm/cbor2), mantenuta attivamente e fissata alla versione 6.3.0. Offre encoding canonico e opzioni di decoding rigoroso. Il POC usa la variante **length-first core deterministic encoding** di RFC 8949 §4.2.3: preferred serialization, soltanto lunghezze definite e chiavi di mappa ordinate in modo deterministico. Il decoder rifiuta anche encoding non preferito, mappe non ordinate, chiavi duplicate e dati dopo il primo oggetto CBOR.
+
+Il data model del protocollo è limitato a mappe con chiavi testuali, array, testo, byte string e interi nel range CBOR a 64 bit. Float, NaN, Infinity, booleani, `null`, tag, set, tuple, riferimenti ciclici e altri tipi non previsti sono rifiutati. Lo stesso oggetto produce quindi gli stessi byte indipendentemente dall’ordine di inserimento delle chiavi.
+
+`relay_json_dumps()` e `relay_json_loads()` sono riservate esclusivamente alle richieste e risposte HTTP amministrative del relay. Un bundle può essere trasportato dentro una risposta JSON, ma firme e fingerprint sono sempre calcolati sulla sua serializzazione CBOR deterministica, mai sui byte JSON.
 
 ## Build ed esecuzione
 
@@ -78,26 +89,27 @@ Eseguire i test:
 python3 -m unittest discover -s tests -v
 ```
 
-Risultato della validazione del 12 dicembre 2026: **10 test superati**, inclusi scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
+Risultato della validazione del 12 dicembre 2026: **17 test superati**, inclusi determinismo e canonicalità CBOR, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
 
 ## CI
 
-Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Scarica liboqs al commit fissato sopra, lo compila con la configurazione minimale documentata, installa le dipendenze da `requirements.txt`, esegue i 10 test e infine avvia `python3 demo.py`.
+Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Scarica liboqs al commit fissato sopra, lo compila con la configurazione minimale documentata, installa le dipendenze da `requirements.txt`, esegue tutti i test e infine avvia `python3 demo.py`.
 
 Sorgente e build di liboqs restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo.
 
 ## Test inclusi
 
-1. vettore KAT fisso del combiner ROBUST;
-2. albero di Merkle dispari, percorsi validi e manomissioni;
-3. padding valido, troncato e non nullo;
-4. rifiuto di un ciphertext AEAD manomesso;
-5. firma composita non riducibile alla sola componente Ed25519;
-6. handshake, code pairwise, ratchet e refresh end-to-end;
-7. assenza delle chiavi private nel bundle pubblicato;
-8. rifiuto di profilo incoerente e sostituzione/downgrade di un algoritmo;
-9. rimozione OPK dopo lo scarico;
-10. rifiuto di fingerprint errata e di replay.
+1. CBOR deterministico, canonicalità e separazione dal JSON amministrativo;
+2. vettore KAT fisso del combiner ROBUST;
+3. albero di Merkle dispari, percorsi validi e manomissioni;
+4. padding valido, troncato e non nullo;
+5. rifiuto di un ciphertext AEAD manomesso;
+6. firma composita non riducibile alla sola componente Ed25519;
+7. handshake, code pairwise, ratchet e refresh end-to-end;
+8. assenza delle chiavi private nel bundle pubblicato;
+9. rifiuto di profilo incoerente e sostituzione/downgrade di un algoritmo;
+10. rimozione OPK dopo lo scarico;
+11. rifiuto di fingerprint errata e di replay.
 
 ## Struttura
 
@@ -105,12 +117,15 @@ Sorgente e build di liboqs restano nella directory temporanea del runner e non v
 lateo_poc/
 ├── __init__.py
 ├── crypto_core.py   # primitive, combiner, AEAD, padding
+├── serialization.py # CBOR del protocollo e JSON amministrativo separati
 ├── merkle.py        # lotti OPK e percorsi di autenticazione
 ├── relay.py         # directory e code HTTP in memoria
 └── client.py        # identità, handshake, sessioni e ratchet
 demo.py              # scenario Alice/Bob
 requirements.txt
-tests/test_poc.py
+tests/
+├── test_poc.py
+└── test_serialization.py
 LICENSE              # AGPL-3.0
 ```
 
@@ -124,7 +139,7 @@ Questo POC non chiude le questioni aperte della bozza e non va presentato come u
 - il relay è loopback-only, senza persistenza, anti-spam, autorizzazione evoluta della directory o protezione dai pattern di traffico;
 - la directory pubblica permette la sostituzione dei bundle; l’impronta out-of-band rileva la sostituzione rispetto al link, ma non sostituisce un design completo di rotazione e disponibilità;
 - replay cache e stato non hanno gestione della capacità;
-- JSON ordinato non è CBOR deterministico RFC 8949; `H256` è SHA-512 troncato a 32 byte;
+- `H256` resta SHA-512 troncato a 32 byte; la serializzazione del protocollo è invece allineata a CBOR deterministico RFC 8949;
 - niente gruppi, multi-dispositivo, Paranoid, Compliant o HQC;
 - niente verifica formale, analisi side-channel o audit esterno.
 

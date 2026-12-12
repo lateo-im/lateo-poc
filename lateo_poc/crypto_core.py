@@ -3,11 +3,11 @@
 Dipendenze: cryptography (X25519, Ed25519, ChaCha20-Poly1305, HKDF) e
 liboqs-python (sntrup761, Classic-McEliece-6960119, SLH-DSA).
 
-Deviazioni POC dalla bozza: JSON canonico invece di CBOR deterministico e
-SHA-512 troncato a 256 bit per H256. Non usare questo modulo in produzione.
+Deviazione POC dalla bozza: SHA-512 troncato a 256 bit per H256. Le strutture
+del protocollo sono serializzate in CBOR deterministico RFC 8949. Non usare
+questo modulo in produzione.
 """
 import hashlib
-import json
 import os
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 import oqs
+
+from .serialization import protocol_dumps
 
 BLOCK = 4096
 PROFILE_ROBUST = 0x01
@@ -34,13 +36,6 @@ ALG_IDS = {
 
 def H256(data: bytes) -> bytes:
     return hashlib.sha512(data).digest()[:32]
-
-
-def canon(obj) -> bytes:
-    """JSON ordinato e senza spazi per le strutture del POC (non JCS/CBOR)."""
-    return json.dumps(
-        obj, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("utf-8")
 
 
 def hkdf(ikm: bytes, salt: bytes, info: bytes, length: int = 64) -> bytes:
@@ -65,7 +60,7 @@ def combine_root(
     """Combinatore AND dell'handshake ROBUST.
 
     transcript = H256(link || bundle || ek_A || ct_s || ct_m), dove link e
-    bundle sono la loro rappresentazione JSON canonica. Le quattro componenti
+    bundle sono in CBOR deterministico RFC 8949. Le quattro componenti
     DH hanno lunghezza fissa di 32 byte, come i due segreti KEM.
     """
     if len(dh_parts) not in (3, 4):
@@ -76,7 +71,7 @@ def combine_root(
         raise ValueError("profilo non valido")
     algorithms = ALG_IDS if alg_ids is None else alg_ids
     transcript = H256(
-        canon(link) + canon(bundle) + ek_a_pub + ct_s + ct_m
+        protocol_dumps(link) + protocol_dumps(bundle) + ek_a_pub + ct_s + ct_m
     )
     ikm = (
         b"".join(dh_parts)
@@ -84,7 +79,7 @@ def combine_root(
         + ss_m
         + b"lateo/v1/init"
         + bytes([profile])
-        + canon(algorithms)
+        + protocol_dumps(algorithms)
     )
     root = hkdf(ikm, salt=transcript, info=b"lateo/v1/root", length=64)
     return root, transcript
