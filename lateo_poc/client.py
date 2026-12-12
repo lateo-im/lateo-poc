@@ -5,7 +5,6 @@ supporta messaggi fuori ordine, skipped keys, persistenza o multi-dispositivo.
 """
 import base64
 import hmac
-import json
 import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,7 +21,6 @@ from .crypto_core import (
     SlhSig,
     aead_open,
     aead_seal,
-    canon,
     combine_root,
     composite_sign,
     composite_verify,
@@ -31,6 +29,12 @@ from .crypto_core import (
     unpad,
 )
 from .merkle import build_root, path_for, verify_path
+from .serialization import (
+    protocol_dumps,
+    protocol_loads,
+    relay_json_dumps,
+    relay_json_loads,
+)
 
 EPOCH = 3       # POC: refresh sntrup761 ogni 3 messaggi per direzione
 M = 2           # POC: refresh McEliece ogni 2 epoche (messaggio 6, 12, ...)
@@ -66,7 +70,8 @@ class RelayError(LateoError):
 
 
 def rpc(relay: str, method: str, path: str, obj=None, token=None) -> dict:
-    data = None if obj is None else canon(obj)
+    """Trasporto amministrativo HTTP: qui, e soltanto qui, si usa JSON."""
+    data = None if obj is None else relay_json_dumps(obj)
     headers = {}
     if data is not None:
         headers["Content-Type"] = "application/json"
@@ -77,10 +82,10 @@ def rpc(relay: str, method: str, path: str, obj=None, token=None) -> dict:
     )
     try:
         with urlopen(req, timeout=15) as response:
-            return json.loads(response.read())
+            return relay_json_loads(response.read())
     except HTTPError as exc:
         try:
-            detail = json.loads(exc.read()).get("err", str(exc))
+            detail = relay_json_loads(exc.read()).get("err", str(exc))
         except Exception:
             detail = str(exc)
         raise RelayError(f"relay HTTP {exc.code}: {detail}") from exc
@@ -89,12 +94,12 @@ def rpc(relay: str, method: str, path: str, obj=None, token=None) -> dict:
 
 
 def encode_blob(obj: dict) -> str:
-    return base64.b64encode(canon(obj)).decode("ascii")
+    return base64.b64encode(protocol_dumps(obj)).decode("ascii")
 
 
 def decode_blob(blob: str) -> dict:
     try:
-        obj = json.loads(base64.b64decode(blob, validate=True))
+        obj = protocol_loads(base64.b64decode(blob, validate=True))
     except Exception as exc:
         raise ProtocolError("blob non decodificabile") from exc
     if not isinstance(obj, dict):
@@ -150,7 +155,7 @@ def _validate_static(static: dict) -> dict:
         _bytes(spk["sntrup"], "spk.sntrup", 1158)
         _bytes(payload["mceliece"], "mceliece", 1047319)
         _bytes(payload["opk_root"], "opk_root", 32)
-        if not composite_verify(ed_pk, slh_pk, canon(payload), signature):
+        if not composite_verify(ed_pk, slh_pk, protocol_dumps(payload), signature):
             raise AuthenticationError("firma composita del bundle non valida")
         inbox = payload["inbox"]
         _bytes(inbox["qid"], "inbox.qid", 32)
@@ -177,7 +182,7 @@ def fetch_bundle(link: dict, consume_opk: bool = True) -> tuple[dict, dict | Non
     suffix = "" if consume_opk else "?opk=0"
     result = rpc(relay, "GET", "/b/" + channel + suffix)
     static = result.get("static")
-    actual_fp = H256(canon(static)).hex()
+    actual_fp = H256(protocol_dumps(static)).hex()
     if not hmac.compare_digest(actual_fp, expected_fp):
         raise FingerprintError("impronta del bundle non corrispondente")
     payload = _validate_static(static)
@@ -190,7 +195,7 @@ def fetch_bundle(link: dict, consume_opk: bool = True) -> tuple[dict, dict | Non
             _bytes(opk["id"], "opk.id", 16)
             _bytes(opk["dh"], "opk.dh", 32)
             root = bytes.fromhex(payload["opk_root"])
-            if not verify_path(canon(item), opk["path"], root):
+            if not verify_path(protocol_dumps(item), opk["path"], root):
                 raise AuthenticationError("percorso Merkle OPK non valido")
         except KeyError as exc:
             raise ProtocolError(f"campo OPK mancante: {exc}") from exc
@@ -226,7 +231,7 @@ class Client:
             opk_id = os.urandom(16).hex()
             self.opk_secrets[opk_id] = opk_sk
             item = {"id": opk_id, "dh": opk_pk.hex()}
-            leaves.append(canon(item))
+            leaves.append(protocol_dumps(item))
             opks.append(item)
         root = build_root(leaves)
         for index, opk in enumerate(opks):
@@ -251,7 +256,7 @@ class Client:
         }
         self.static = {
             "payload": payload,
-            "signature": composite_sign(self.ed_sk, self.slh, canon(payload)),
+            "signature": composite_sign(self.ed_sk, self.slh, protocol_dumps(payload)),
         }
         channel = os.urandom(32).hex()
         self.link = {
@@ -259,7 +264,7 @@ class Client:
             "profile": PROFILE_ROBUST,
             "relay": self.relay,
             "channel": channel,
-            "fp": H256(canon(self.static)).hex(),
+            "fp": H256(protocol_dumps(self.static)).hex(),
         }
         rpc(
             self.relay,
@@ -328,7 +333,9 @@ class Client:
         init_key = hkdf(
             root, salt=transcript, info=b"lateo/v1/init-aead", length=32
         )
-        ciphertext = aead_seal(init_key, canon(header), pad(canon(body)))
+        ciphertext = aead_seal(
+            init_key, protocol_dumps(header), pad(protocol_dumps(body))
+        )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
             self.relay,
@@ -412,11 +419,11 @@ class Client:
             root, salt=transcript, info=b"lateo/v1/init-aead", length=32
         )
         try:
-            plaintext = aead_open(init_key, canon(header), ciphertext)
+            plaintext = aead_open(init_key, protocol_dumps(header), ciphertext)
         except InvalidTag as exc:
             raise AuthenticationError("autenticazione init fallita") from exc
         try:
-            body = json.loads(unpad(plaintext))
+            body = protocol_loads(unpad(plaintext))
             if body["v"] != 1:
                 raise ProtocolError("versione init non supportata")
             if body["profile"] != PROFILE_ROBUST or body["alg"] != ALG_IDS:
@@ -429,7 +436,7 @@ class Client:
             reply = body["reply"]
             _bytes(reply["qid"], "reply.qid", 32)
             _bytes(reply["write"], "reply.write", 32)
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ProtocolError("body init non valido") from exc
 
         alice_static, _ = fetch_bundle(alice_link, consume_opk=False)
@@ -551,7 +558,7 @@ class Session:
             "queue": _public_queue(self.recv_queue),
         }
         ciphertext = aead_seal(
-            self.ready_key, canon(header), pad(canon(body))
+            self.ready_key, protocol_dumps(header), pad(protocol_dumps(body))
         )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
@@ -585,11 +592,11 @@ class Session:
         except (KeyError, TypeError, ValueError) as exc:
             raise ProtocolError("header ready non valido") from exc
         try:
-            plaintext = aead_open(self.ready_key, canon(header), ciphertext)
+            plaintext = aead_open(self.ready_key, protocol_dumps(header), ciphertext)
         except InvalidTag as exc:
             raise AuthenticationError("autenticazione ready fallita") from exc
         try:
-            body = json.loads(unpad(plaintext))
+            body = protocol_loads(unpad(plaintext))
             if body["v"] != 1:
                 raise ProtocolError("versione ready non supportata")
             if body["profile"] != PROFILE_ROBUST or body["alg"] != ALG_IDS:
@@ -597,7 +604,7 @@ class Session:
             queue = body["queue"]
             _bytes(queue["qid"], "ready.qid", 32)
             _bytes(queue["write"], "ready.write", 32)
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ProtocolError("body ready non valido") from exc
         self.send_queue = {"qid": queue["qid"], "write": queue["write"]}
         self.awaiting_ready = False
@@ -649,7 +656,9 @@ class Session:
             "text": text,
         }
         message_key, next_chain = self._message_keys(chain)
-        ciphertext = aead_seal(message_key, canon(header), pad(canon(body)))
+        ciphertext = aead_seal(
+            message_key, protocol_dumps(header), pad(protocol_dumps(body))
+        )
         blob = encode_blob({"h": header, "ct": ciphertext.hex()})
         rpc(
             self.relay,
@@ -719,18 +728,18 @@ class Session:
             chain = self._mix_pq(chain, n, ct_s, ct_m, ss_s, ss_m)
         message_key, next_chain = self._message_keys(chain)
         try:
-            plaintext = aead_open(message_key, canon(header), ciphertext)
+            plaintext = aead_open(message_key, protocol_dumps(header), ciphertext)
         except InvalidTag as exc:
             raise AuthenticationError("autenticazione messaggio fallita") from exc
         try:
-            body = json.loads(unpad(plaintext))
+            body = protocol_loads(unpad(plaintext))
             if body["v"] != 1:
                 raise ProtocolError("versione messaggio non supportata")
             if body["profile"] != PROFILE_ROBUST or body["alg"] != ALG_IDS:
                 raise ProfileError("rifiutato: downgrade o profilo incoerente")
             if not isinstance(body["text"], str):
                 raise ProtocolError("testo messaggio non valido")
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ProtocolError("body messaggio non valido") from exc
 
         self.recv_chain = next_chain

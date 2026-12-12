@@ -10,6 +10,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .serialization import relay_json_dumps, relay_json_loads
+
 MAX_BODY = 8 * 1024 * 1024
 
 
@@ -24,7 +26,7 @@ class Handler(BaseHTTPRequestHandler):
     state: State = None
 
     def _send(self, code: int, obj):
-        body = json.dumps(obj, separators=(",", ":")).encode()
+        body = relay_json_dumps(obj)
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -35,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", "0"))
         if n <= 0 or n > MAX_BODY:
             raise ValueError("dimensione richiesta non valida")
-        obj = json.loads(self.rfile.read(n))
+        obj = relay_json_loads(self.rfile.read(n))
         if not isinstance(obj, dict):
             raise ValueError("body JSON non valido")
         return obj

@@ -19,13 +19,13 @@ from lateo_poc.crypto_core import (
     H256,
     aead_open,
     aead_seal,
-    canon,
     combine_root,
     composite_verify,
     pad,
     unpad,
 )
 from lateo_poc.merkle import build_root, path_for, verify_path
+from lateo_poc.serialization import protocol_dumps
 
 
 class CombinerKAT(unittest.TestCase):
@@ -50,12 +50,12 @@ class CombinerKAT(unittest.TestCase):
         )
         self.assertEqual(
             transcript.hex(),
-            "8ca3f4cef8ee58b7bc8e370bee1e366b6c52628fd75623c4954a10edb8de7e65",
+            "7bc897106b0f2b6b10ad2e0284d19fb816c48f7ffa0ea0a28fd3b293c09ad2d2",
         )
         self.assertEqual(
             root.hex(),
-            "7c070824342fc043f3c537446cad735f10c8f6696b4eb7ff6fc1cc176a4fefef83da"
-            "932a80ebd3cd8a28941d572bbbed7715ba2c255e2339a35280ed0f2c92f0",
+            "2cbc61d8fde2e385ac6326770ef6b51fe75541dd925e869aad6952e5b859ce233d"
+            "d25d1d16ce979941bf0395755f7a992d353877d73a52de80d37eb6ed0299db",
         )
 
 
@@ -160,7 +160,7 @@ class ProtocolIntegrationTests(unittest.TestCase):
         channel = os.urandom(32).hex()
         link = dict(self.bob.link)
         link["channel"] = channel
-        link["fp"] = H256(canon(downgraded)).hex()
+        link["fp"] = H256(protocol_dumps(downgraded)).hex()
         rpc(
             self.base,
             "PUT",
@@ -176,7 +176,7 @@ class ProtocolIntegrationTests(unittest.TestCase):
         args = (
             bytes.fromhex(payload["identity"]["ed"]),
             bytes.fromhex(payload["identity"]["slh"]),
-            canon(payload),
+            protocol_dumps(payload),
         )
         self.assertTrue(composite_verify(*args, signature))
         stripped = dict(signature)
@@ -187,7 +187,7 @@ class ProtocolIntegrationTests(unittest.TestCase):
         self.assertFalse(composite_verify(*args, wrong_suite))
 
     def test_private_keys_are_not_published(self):
-        published = canon(self.alice.static)
+        published = protocol_dumps(self.alice.static)
         for secret in (
             self.alice.ik_dh_sk,
             self.alice.spk_dh_sk,

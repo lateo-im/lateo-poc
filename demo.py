@@ -3,7 +3,7 @@ import time
 
 from lateo_poc import relay
 from lateo_poc.client import Client
-from lateo_poc.crypto_core import canon
+from lateo_poc.serialization import protocol_dumps
 
 
 def main():
@@ -16,8 +16,8 @@ def main():
         alice = Client("Alice", base, opk_count=4)
         bob = Client("Bob", base, opk_count=4)
         print(f"      completata in {time.perf_counter() - started:.2f} s")
-        print(f"      bundle Bob: {len(canon(bob.static)):,} byte")
-        print(f"      link Bob:   {len(canon(bob.link))} byte")
+        print(f"      bundle Bob: {len(protocol_dumps(bob.static)):,} byte")
+        print(f"      link Bob:   {len(protocol_dumps(bob.link))} byte")
         print(f"      fingerprint: {bob.link['fp'][:16]}…{bob.link['fp'][-8:]}")
 
         print("\n[2/4] Handshake X25519 + sntrup761 + Classic McEliece...")

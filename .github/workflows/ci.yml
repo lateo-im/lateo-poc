@@ -51,7 +51,7 @@ jobs:
       - name: Installa le dipendenze Python
         run: python3 -m pip install -r requirements.txt
 
-      - name: Esegui i 10 test
+      - name: Esegui tutti i test
         env:
           LD_LIBRARY_PATH: ${{ runner.temp }}/liboqs-build/lib
         run: python3 -m unittest discover -s tests -v
