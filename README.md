@@ -1,5 +1,7 @@
 # Lateo POC — profilo ROBUST
 
+[![CI](https://github.com/lateo-im/lateo-poc/actions/workflows/ci.yml/badge.svg)](https://github.com/lateo-im/lateo-poc/actions/workflows/ci.yml)
+
 Proof of concept sperimentale della catena end-to-end Lateo: due client, un relay HTTP locale, contatto tramite link con impronta, handshake ibrido e messaggi cifrati con ratchet.
 
 **Non è software di produzione e non è stato sottoposto ad audit.** Serve a verificare che le scelte del profilo ROBUST possano funzionare insieme con primitive pubbliche e implementazioni esistenti.
@@ -77,6 +79,12 @@ python3 -m unittest discover -s tests -v
 ```
 
 Risultato della validazione del 12 dicembre 2026: **10 test superati**, inclusi scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
+
+## CI
+
+Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Scarica liboqs al commit fissato sopra, lo compila con la configurazione minimale documentata, installa le dipendenze da `requirements.txt`, esegue i 10 test e infine avvia `python3 demo.py`.
+
+Sorgente e build di liboqs restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo.
 
 ## Test inclusi
 
