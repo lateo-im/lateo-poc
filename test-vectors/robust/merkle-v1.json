@@ -1,0 +1,373 @@
+{
+  "format": "lateo-robust-foundational-vectors",
+  "version": 1,
+  "component": "merkle",
+  "notice": "Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness.",
+  "leaf_hash": "H256(\"lateo/opk-leaf/\" || item)",
+  "node_hash": "H256(\"lateo/opk-node/\" || left || right)",
+  "vectors": [
+    {
+      "id": "merkle-even-4-opks",
+      "description": "Build an even four-leaf tree and verify every authentication path.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "build_and_verify",
+      "input": {
+        "items_hex": [
+          "6f706b2d30",
+          "6f706b2d31",
+          "6f706b2d32",
+          "6f706b2d33"
+        ]
+      },
+      "expected": {
+        "root_hex": "b7c9de34ae9dabb537ed14d342c6fcc1e8ef11ea80625ada1a2a7ddafd178b94",
+        "paths": [
+          {
+            "index": 0,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "52bde8b46fa7965f4e60247dde7e72da3e1fe77ffc7dc312730b84cb2ca33b2e"
+              },
+              {
+                "side": "R",
+                "hash": "830333d8b32415933cd1460bd71243904f80ed71d3658bdf5e6c94bfa213908f"
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "steps": [
+              {
+                "side": "L",
+                "hash": "82e4351ea5268150abda84cc32f25917aa925d6b225b1d34a71ede95bb694ba9"
+              },
+              {
+                "side": "R",
+                "hash": "830333d8b32415933cd1460bd71243904f80ed71d3658bdf5e6c94bfa213908f"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "54ec55559f5e04c070c858a3e5b6d8976a44fed765e5518b3cafa3d1983735be"
+              },
+              {
+                "side": "L",
+                "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "steps": [
+              {
+                "side": "L",
+                "hash": "a1a385dd8c28200ce06679d2970722b9d874aa8489dd1723a40916940ad926f9"
+              },
+              {
+                "side": "L",
+                "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "merkle-odd-7-opks",
+      "description": "Build an odd seven-leaf tree with last-node duplication and verify every path.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "build_and_verify",
+      "input": {
+        "items_hex": [
+          "6f706b2d30",
+          "6f706b2d31",
+          "6f706b2d32",
+          "6f706b2d33",
+          "6f706b2d34",
+          "6f706b2d35",
+          "6f706b2d36"
+        ]
+      },
+      "expected": {
+        "root_hex": "8acd8cb5a12f57b4c60d4c358bad05acb5bb78b204e1d91caaff592987e46099",
+        "paths": [
+          {
+            "index": 0,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "52bde8b46fa7965f4e60247dde7e72da3e1fe77ffc7dc312730b84cb2ca33b2e"
+              },
+              {
+                "side": "R",
+                "hash": "830333d8b32415933cd1460bd71243904f80ed71d3658bdf5e6c94bfa213908f"
+              },
+              {
+                "side": "R",
+                "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "steps": [
+              {
+                "side": "L",
+                "hash": "82e4351ea5268150abda84cc32f25917aa925d6b225b1d34a71ede95bb694ba9"
+              },
+              {
+                "side": "R",
+                "hash": "830333d8b32415933cd1460bd71243904f80ed71d3658bdf5e6c94bfa213908f"
+              },
+              {
+                "side": "R",
+                "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "54ec55559f5e04c070c858a3e5b6d8976a44fed765e5518b3cafa3d1983735be"
+              },
+              {
+                "side": "L",
+                "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+              },
+              {
+                "side": "R",
+                "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "steps": [
+              {
+                "side": "L",
+                "hash": "a1a385dd8c28200ce06679d2970722b9d874aa8489dd1723a40916940ad926f9"
+              },
+              {
+                "side": "L",
+                "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+              },
+              {
+                "side": "R",
+                "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+              }
+            ]
+          },
+          {
+            "index": 4,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "78b18e06d8aefa6c8206f586061c17ff5ccca00a5b3d835708ccf91b8fc29e6a"
+              },
+              {
+                "side": "R",
+                "hash": "9375ba933b9d634d7e466b15b60a36a5862861718d746a526739ce5dcaf0aebe"
+              },
+              {
+                "side": "L",
+                "hash": "b7c9de34ae9dabb537ed14d342c6fcc1e8ef11ea80625ada1a2a7ddafd178b94"
+              }
+            ]
+          },
+          {
+            "index": 5,
+            "steps": [
+              {
+                "side": "L",
+                "hash": "594218f1fccdc8a05343db6c477ef4b1a34e0cf4cb58ffd1ac0f6ac1707fd0d7"
+              },
+              {
+                "side": "R",
+                "hash": "9375ba933b9d634d7e466b15b60a36a5862861718d746a526739ce5dcaf0aebe"
+              },
+              {
+                "side": "L",
+                "hash": "b7c9de34ae9dabb537ed14d342c6fcc1e8ef11ea80625ada1a2a7ddafd178b94"
+              }
+            ]
+          },
+          {
+            "index": 6,
+            "steps": [
+              {
+                "side": "R",
+                "hash": "13e01a1085919270fd23fd273899d749c86563ef868da158c91f638390daff8e"
+              },
+              {
+                "side": "L",
+                "hash": "e74b14ce9f77f2e206dc5e72218cb55cb4a43635a85e1c60f192668dc0fc2ad8"
+              },
+              {
+                "side": "L",
+                "hash": "b7c9de34ae9dabb537ed14d342c6fcc1e8ef11ea80625ada1a2a7ddafd178b94"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "merkle-invalid-item",
+      "description": "Reject authentication when the item does not match the path leaf.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "verify_path",
+      "input": {
+        "item_hex": "6f706b2d3278",
+        "path": [
+          {
+            "side": "R",
+            "hash": "54ec55559f5e04c070c858a3e5b6d8976a44fed765e5518b3cafa3d1983735be"
+          },
+          {
+            "side": "L",
+            "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+          },
+          {
+            "side": "R",
+            "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+          }
+        ],
+        "root_hex": "8acd8cb5a12f57b4c60d4c358bad05acb5bb78b204e1d91caaff592987e46099"
+      },
+      "expected": {
+        "valid": false,
+        "error": null
+      }
+    },
+    {
+      "id": "merkle-tampered-path",
+      "description": "Reject authentication when a sibling hash is modified.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "verify_path",
+      "input": {
+        "item_hex": "6f706b2d32",
+        "path": [
+          {
+            "side": "R",
+            "hash": "55ec55559f5e04c070c858a3e5b6d8976a44fed765e5518b3cafa3d1983735be"
+          },
+          {
+            "side": "L",
+            "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+          },
+          {
+            "side": "R",
+            "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+          }
+        ],
+        "root_hex": "8acd8cb5a12f57b4c60d4c358bad05acb5bb78b204e1d91caaff592987e46099"
+      },
+      "expected": {
+        "valid": false,
+        "error": null
+      }
+    },
+    {
+      "id": "merkle-wrong-root",
+      "description": "Reject authentication against a different expected root.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "verify_path",
+      "input": {
+        "item_hex": "6f706b2d32",
+        "path": [
+          {
+            "side": "R",
+            "hash": "54ec55559f5e04c070c858a3e5b6d8976a44fed765e5518b3cafa3d1983735be"
+          },
+          {
+            "side": "L",
+            "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+          },
+          {
+            "side": "R",
+            "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+          }
+        ],
+        "root_hex": "8acd8cb5a12f57b4c60d4c358bad05acb5bb78b204e1d91caaff592987e46098"
+      },
+      "expected": {
+        "valid": false,
+        "error": null
+      }
+    },
+    {
+      "id": "merkle-malformed-path-hex",
+      "description": "Report an error for a sibling hash that is not hexadecimal.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "verify_path",
+      "input": {
+        "item_hex": "6f706b2d32",
+        "path": [
+          {
+            "side": "R",
+            "hash": "zz"
+          },
+          {
+            "side": "L",
+            "hash": "24796c801ab5ba33a8267fd8db678cb74008fab7fe11a7653d3aa31d3f275178"
+          },
+          {
+            "side": "R",
+            "hash": "f442c6909db833cf10cfd04ce7d89b6f9b9594fbba9f61d0e7855a47cf326acf"
+          }
+        ],
+        "root_hex": "8acd8cb5a12f57b4c60d4c358bad05acb5bb78b204e1d91caaff592987e46099"
+      },
+      "expected": {
+        "error": "invalid-authentication-path"
+      }
+    },
+    {
+      "id": "merkle-empty-batch",
+      "description": "Report an error when asked to build an empty OPK batch.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "build_root",
+      "input": {
+        "items_hex": []
+      },
+      "expected": {
+        "error": "empty-opk-batch"
+      }
+    }
+  ]
+}

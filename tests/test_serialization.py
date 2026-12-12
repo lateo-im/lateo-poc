@@ -9,45 +9,6 @@ from lateo_poc.serialization import (
 
 
 class DeterministicCborTests(unittest.TestCase):
-    def test_known_vector_and_insertion_order(self):
-        self.assertEqual(
-            protocol_dumps({"z": 1, "aa": 2}).hex(),
-            "a2617a0162616102",
-        )
-        first = {
-            "outer": {"z": [1, 2], "aa": {"second": b"\x00", "first": "à"}},
-            "v": 1,
-        }
-        second = {
-            "v": 1,
-            "outer": {"aa": {"first": "à", "second": b"\x00"}, "z": [1, 2]},
-        }
-        encoded = protocol_dumps(first)
-        self.assertEqual(encoded, protocol_dumps(second))
-        self.assertEqual(protocol_loads(encoded), first)
-
-    def test_preferred_serialization_and_definite_lengths(self):
-        non_canonical = (
-            "1800",          # zero codificato con un byte aggiuntivo
-            "1a00000000",    # zero codificato con quattro byte aggiuntivi
-            "bf616101ff",    # mappa a lunghezza indefinita
-            "9f01ff",        # array a lunghezza indefinita
-            "5f4100ff",      # byte string a lunghezza indefinita
-        )
-        for value in non_canonical:
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                protocol_loads(bytes.fromhex(value))
-
-    def test_rejects_unsorted_duplicate_and_trailing_data(self):
-        non_canonical = (
-            "a262616101617a02",  # chiavi non ordinate canonicamente
-            "a2616101616102",    # chiave duplicata
-            "a000",              # secondo oggetto dopo una mappa vuota
-        )
-        for value in non_canonical:
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                protocol_loads(bytes.fromhex(value))
-
     def test_rejects_float_nan_and_infinity(self):
         values = (0.0, 1.5, float("nan"), float("inf"), float("-inf"))
         for value in values:

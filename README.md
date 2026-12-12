@@ -91,6 +91,12 @@ python3 -m unittest discover -s tests -v
 
 Risultato della validazione del 12 dicembre 2026: **17 test superati**, inclusi determinismo e canonicalità CBOR, scambio bidirezionale, code pairwise, entrambi i refresh PQ e replay.
 
+## Foundational test vectors
+
+Versioned language-neutral manifests are published under [`test-vectors/robust/`](test-vectors/robust/README.md). The Python suite consumes every entry, including negative cases. JSON is restricted to the vector manifests; protocol objects represented in those files are still encoded with deterministic CBOR before cryptographic use.
+
+Each vector identifies its origin. Upstream standard vectors cite their source, while Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness. Fixed keys and shared secrets are explicitly marked as public test-only material. The [vector format documentation](test-vectors/robust/README.md) specifies the manifest schema, binary encodings, operations, and expected error categories for independent consumers.
+
 ## CI
 
 Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Scarica liboqs al commit fissato sopra, lo compila con la configurazione minimale documentata, installa le dipendenze da `requirements.txt`, esegue tutti i test e infine avvia `python3 demo.py`.

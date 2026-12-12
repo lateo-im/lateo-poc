@@ -1,0 +1,68 @@
+{
+  "format": "lateo-robust-foundational-vectors",
+  "version": 1,
+  "component": "hkdf",
+  "notice": "Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness.",
+  "algorithm": "HKDF-SHA-512 as specified by RFC 5869",
+  "algorithm_reference": "RFC 5869 with SHA-512 as the hash function",
+  "secret_material": "All fixed keys, input keying material, and shared secrets in this file are public test-only material and must never be used in production.",
+  "vectors": [
+    {
+      "id": "hkdf-sha512-64-byte-output",
+      "description": "Derive 64 bytes with a non-empty salt and info.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "derive",
+      "input": {
+        "ikm_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "salt_hex": "000102030405060708090a0b0c0d0e0f",
+        "info_hex": "6c6174656f2f76312f766563746f722f686b6466",
+        "length": 64
+      },
+      "expected": {
+        "okm_hex": "43c38ed0ec2d38301df8abddb4b7341e55b31b0a067c114a52dc09cf1b644c7c8937c0653eb1e4f2d4fd7dcb02cf4be1b8371619e7ec78f90200ec90721c314e"
+      }
+    },
+    {
+      "id": "hkdf-sha512-empty-salt-info",
+      "description": "Derive 32 bytes with empty salt and info byte strings.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "derive",
+      "input": {
+        "ikm_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "salt_hex": "",
+        "info_hex": "",
+        "length": 32
+      },
+      "expected": {
+        "okm_hex": "81a600c972e4909d63701e97a2334077d61dedab72a6538fa554ca5b4f7373d7"
+      }
+    },
+    {
+      "id": "hkdf-sha512-nonstandard-output-length",
+      "description": "Derive a 42-byte output to pin the requested-length behavior.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "derive",
+      "input": {
+        "ikm_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+        "salt_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "info_hex": "4c6174656f20484b444620696e7465726f7065726162696c697479",
+        "length": 42
+      },
+      "expected": {
+        "okm_hex": "4394be07b0f7a8be5e4402ed03396dda7822e22f703f1fd18d70e759cf10ad921f6b7f41bdb2e4f74fb3"
+      }
+    }
+  ]
+}
