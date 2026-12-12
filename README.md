@@ -29,7 +29,7 @@ Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 
 ## Dipendenze
 
 - Python 3.12;
-- compilatore C, CMake e Ninja;
+- compilatore C, CMake, Ninja e Git;
 - `cbor2` 6.3.0;
 - `cryptography` 44.0.2;
 - `liboqs-python` 0.16.0.2;
@@ -53,28 +53,38 @@ Il data model del protocollo è limitato a mappe con chiavi testuali, array, tes
 
 `relay_json_dumps()` e `relay_json_loads()` sono riservate esclusivamente alle richieste e risposte HTTP amministrative del relay. Un bundle può essere trasportato dentro una risposta JSON, ma firme e fingerprint sono sempre calcolati sulla sua serializzazione CBOR deterministica, mai sui byte JSON.
 
-## Build ed esecuzione
+## Environment bootstrap
 
-Dalla directory del POC:
-
-```bash
-python3 -m pip install -r requirements.txt
-```
-
-Compilare una copia locale di liboqs con soltanto gli algoritmi necessari:
+The development environment is not persistent: local source and build trees, installed Python packages, environment variables and temporary directories may disappear between sessions or after a sandbox reset. `bootstrap.py` is the single, idempotent entry point that verifies or restores it:
 
 ```bash
-git clone https://github.com/open-quantum-safe/liboqs.git
-git -C liboqs checkout b1cbbb105ca2e1822ccbf8e981cd7a966ec23244
-cmake -S liboqs -B liboqs-build -GNinja \
-  -DBUILD_SHARED_LIBS=ON \
-  -DOQS_BUILD_ONLY_LIB=ON \
-  -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON \
-  "-DOQS_MINIMAL_BUILD=KEM_ntruprime_sntrup761;KEM_classic_mceliece_6960119;SIG_slh_dsa_pure_sha2_192s"
-cmake --build liboqs-build --parallel 2
+python3 bootstrap.py          # verify or provision everything; rebuild only what is missing
+python3 bootstrap.py --check  # report the environment status without modifying anything
 ```
 
-Rendere visibile la shared library e avviare la demo:
+The bootstrap:
+
+- checks Python 3.12, a C compiler, CMake, Ninja and Git; it never installs system packages, it only diagnoses what is missing;
+- verifies the local liboqs shared library by loading it and checking its version and all the algorithms the POC needs, not just that a file exists;
+- when the library is missing or incompatible, confirms that upstream `main` still points at the pinned commit, downloads the documented `main` source archive, verifies its SHA-256 against the documented value, extracts it and builds it with the documented minimal CMake configuration; any mismatch stops the bootstrap instead of falling back to different source;
+- installs the Python dependencies from `requirements.txt` only when one is missing or at a different version;
+- never imports `oqs` itself: `liboqs-python` has an on-demand installer that would silently build a different, unpinned liboqs into `~/_oqs`, and the bootstrap must never trigger it. For the same reason, always make the built library visible with `LD_LIBRARY_PATH` as shown below before importing `oqs`.
+
+Repeated runs on a valid environment download, configure and build nothing. Options (`--source-dir`, `--build-dir`, `--downloads-dir`, `--parallel`) default to the directories below; CI invokes the same entry point with directories under `$RUNNER_TEMP`.
+
+Local, non-persistent artifacts (all gitignored, safe to delete at any time, recreated by rerunning the bootstrap):
+
+| Directory | Content | Local stamp |
+| --- | --- | --- |
+| `liboqs/` | extracted liboqs source at the pinned commit | `liboqs/.lateo-bootstrap.json` |
+| `liboqs-build/` | build tree with `lib/liboqs.so.*` | `liboqs-build/.lateo-bootstrap.json` |
+| `downloads/` | downloaded source archive | — |
+
+The stamp files record what was provisioned: a changed pin, CMake configuration or bootstrap version triggers a clean re-provision instead of reusing stale artifacts.
+
+## Esecuzione
+
+Dalla directory del POC, dopo il bootstrap:
 
 ```bash
 export LD_LIBRARY_PATH="$PWD/liboqs-build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -119,9 +129,9 @@ The fixture adapter replays recorded KEM keypairs, encapsulations, and SLH-DSA s
 
 ## CI
 
-Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Scarica liboqs al commit fissato sopra, lo compila con la configurazione minimale documentata, installa le dipendenze da `requirements.txt`, esegue tutti i test e infine avvia `python3 demo.py`.
+Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Dopo aver installato gli strumenti di build, richiama lo stesso `bootstrap.py` dell'ambiente locale con le directory sotto `$RUNNER_TEMP`, esegue tutti i test e infine avvia `python3 demo.py`: la configurazione locale e quella di CI non divergono.
 
-Sorgente e build di liboqs restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo.
+Sorgente, archivi e build di liboqs restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo.
 
 ## Test inclusi
 
@@ -149,6 +159,7 @@ lateo_poc/
 ├── relay.py         # directory e code HTTP in memoria
 └── client.py        # identità, handshake, sessioni e ratchet
 demo.py              # scenario Alice/Bob
+bootstrap.py         # bootstrap idempotente dell'ambiente (liboqs e dipendenze)
 requirements.txt
 tests/
 ├── deterministic.py           # provider deterministici esclusivamente per test

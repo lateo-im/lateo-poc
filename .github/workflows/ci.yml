@@ -7,9 +7,6 @@ on:
 permissions:
   contents: read
 
-env:
-  LIBOQS_COMMIT: b1cbbb105ca2e1822ccbf8e981cd7a966ec23244
-
 jobs:
   test-and-demo:
     name: Test e demo (Python 3.12)
@@ -29,27 +26,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends build-essential cmake ninja-build libssl-dev
 
-      - name: Scarica liboqs al commit fissato
+      # The pinned liboqs commit, the source archive checksum and the minimal
+      # CMake configuration live in bootstrap.py and in the README; the CI
+      # reuses the same entry point as the local environment.
+      - name: Bootstrap dell'ambiente POC (liboqs e dipendenze Python)
         run: |
-          git init -q "$RUNNER_TEMP/liboqs"
-          git -C "$RUNNER_TEMP/liboqs" remote add origin https://github.com/open-quantum-safe/liboqs.git
-          git -C "$RUNNER_TEMP/liboqs" fetch --depth 1 origin "$LIBOQS_COMMIT"
-          git -C "$RUNNER_TEMP/liboqs" checkout --detach FETCH_HEAD
-          actual_commit="$(git -C "$RUNNER_TEMP/liboqs" rev-parse HEAD)"
-          test "$actual_commit" = "$LIBOQS_COMMIT"
-          echo "liboqs commit: $actual_commit"
-
-      - name: Compila liboqs con gli algoritmi del POC
-        run: |
-          cmake -S "$RUNNER_TEMP/liboqs" -B "$RUNNER_TEMP/liboqs-build" -GNinja \
-            -DBUILD_SHARED_LIBS=ON \
-            -DOQS_BUILD_ONLY_LIB=ON \
-            -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON \
-            "-DOQS_MINIMAL_BUILD=KEM_ntruprime_sntrup761;KEM_classic_mceliece_6960119;SIG_slh_dsa_pure_sha2_192s"
-          cmake --build "$RUNNER_TEMP/liboqs-build" --parallel 2
-
-      - name: Installa le dipendenze Python
-        run: python3 -m pip install -r requirements.txt
+          python3 bootstrap.py \
+            --source-dir "$RUNNER_TEMP/liboqs" \
+            --build-dir "$RUNNER_TEMP/liboqs-build" \
+            --downloads-dir "$RUNNER_TEMP/downloads"
 
       - name: Esegui tutti i test
         env:
