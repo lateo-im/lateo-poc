@@ -9,6 +9,7 @@ from lateo_poc.client import (
     FingerprintError,
     ProfileError,
     ProtocolError,
+    ReplayError,
 )
 
 
@@ -22,6 +23,7 @@ VECTOR_FILES = {
     "padding": "padding-v1.json",
     "aead": "aead-v1.json",
     "handshake": "handshake-v1.json",
+    "ratchet": "ratchet-v1.json",
 }
 # Foundational manifests cover isolated building blocks; protocol manifests
 # cover composed end-to-end scenarios.
@@ -34,6 +36,7 @@ MANIFEST_FORMATS = {
     "padding": "lateo-robust-foundational-vectors",
     "aead": "lateo-robust-foundational-vectors",
     "handshake": "lateo-robust-protocol-vectors",
+    "ratchet": "lateo-robust-protocol-vectors",
 }
 ERROR_TYPES = {
     "invalid-cbor": ValueError,
@@ -45,6 +48,8 @@ ERROR_TYPES = {
     "algorithm-downgrade": ProfileError,
     "init-authentication-failed": AuthenticationError,
     "opk-already-consumed": ProtocolError,
+    "message-replay": ReplayError,
+    "message-out-of-order": ProtocolError,
 }
 
 
