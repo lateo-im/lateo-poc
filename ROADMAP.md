@@ -2,32 +2,40 @@
 
 This roadmap defines workstream order and release boundaries. GitHub issues, PRs, milestones, and CI runs remain the source of truth for live status.
 
-## Current milestone: `poc-0.3.0`
+## Released: `poc-0.3.0`
 
-The test-vector and reproducibility workstream is code-complete. The following PRs are merged and their post-merge CI runs are green:
+The test-vector and reproducibility workstream is complete and released:
 
-- PR #6: foundational language-neutral test vectors;
-- PR #11: deterministic, test-only protocol hooks;
-- PR #12: idempotent environment bootstrap shared by local development and CI;
-- PR #13: end-to-end handshake vectors;
-- PR #14: bidirectional ratchet vectors.
+- PRs #6, #11, #12, #13, and #14 are merged with green post-merge CI:
+  foundational language-neutral test vectors, deterministic test-only protocol
+  hooks, the idempotent environment bootstrap shared by local development and
+  CI, end-to-end handshake vectors, and bidirectional ratchet vectors.
+- The documentation and release-readiness review (PR #15) is merged; the
+  disposition of every accumulated limitation is recorded in
+  [`docs/poc-0.3.0-release-readiness.md`](docs/poc-0.3.0-release-readiness.md).
+- The release is tagged `poc-0.3.0` on merge commit `2c40c0b` with English
+  release notes.
 
-The remaining milestone work is release governance rather than new protocol functionality:
+## Active workstream: ratchet state-machine hardening
 
-1. Merge the documentation and release-readiness review.
-2. Verify CI on the final documentation merge commit.
-3. Confirm the disposition of every accumulated limitation in [`docs/poc-0.3.0-release-readiness.md`](docs/poc-0.3.0-release-readiness.md).
-4. Publish English release notes and tag the verified merge commit as `poc-0.3.0`.
-
-## Proposed next workstream: ratchet state-machine hardening
-
-After `poc-0.3.0`, transform the simplified ratchet into a bounded state machine that supports:
+The design phase is active in issue #16, tracked by
+[`docs/ratchet-state-machine.md`](docs/ratchet-state-machine.md). It defines
+the receive-side state machine and resource bounds required to add:
 
 - skipped message keys;
 - an explicit `MAX_SKIP` policy;
 - out-of-order delivery and recovery after losses;
 - bounded replay and skipped-key storage;
 - regression and protocol vectors for the new behavior.
+
+Sequencing:
+
+1. Merge the design document (this workstream's first PR); architectural
+   questions listed in it go to the orchestrator for decisions.
+2. Open the implementation issue and PR for the state machine, its unit tests,
+   and the `ratchet-v2.json` vector supersession plan recorded in the design.
+3. After merge and green post-merge CI, review accumulated limitations for the
+   next release gate.
 
 The current handshake and ordered-ratchet vectors are the regression baseline. They must be extended deliberately, not weakened to make the new state machine compatible with the old limitations.
 
