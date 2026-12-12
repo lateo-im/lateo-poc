@@ -1,6 +1,9 @@
-# ROBUST foundational test vectors
+# ROBUST test vectors
 
-This directory contains versioned, language-neutral vectors for the deterministic building blocks of the Lateo ROBUST proof of concept. They cover deterministic CBOR, H256, HKDF, the ROBUST combiner, Merkle OPK commitments, padding, and AEAD.
+This directory contains versioned, language-neutral vectors for the Lateo ROBUST proof of concept in two families:
+
+- **foundational** manifests (`format: lateo-robust-foundational-vectors`) covering isolated deterministic building blocks: deterministic CBOR, H256, HKDF, the ROBUST combiner, Merkle OPK commitments, padding, and AEAD;
+- **protocol** manifests (`format: lateo-robust-protocol-vectors`) covering composed end-to-end scenarios; the first one covers the complete ROBUST handshake.
 
 JSON is used only for these interchange manifests. It is not a protocol serialization and must not be used for signatures, hashes, transcripts, associated data, or protocol envelopes. Objects identified as protocol structures must be encoded with the deterministic CBOR rules below before entering the cryptographic path.
 
@@ -19,7 +22,7 @@ Files containing fixed keys, input keying material, or shared secrets have a `se
 
 Each file has this envelope:
 
-- `format`: `lateo-robust-foundational-vectors`;
+- `format`: `lateo-robust-foundational-vectors` or `lateo-robust-protocol-vectors`;
 - `version`: the integer manifest schema version, currently `1`;
 - `component`: the component identifier;
 - `notice`: the provenance limitation stated above;
@@ -58,6 +61,15 @@ For `equivalent_values`, JSON member order is used to construct maps with differ
 | `aead-authentication-failed` | Ciphertext or associated-data authentication failed | `cryptography.exceptions.InvalidTag` |
 
 For Merkle verification failures that are reported as a Boolean rather than an exception, `expected` contains `valid: false` and `error: null`.
+
+The handshake manifest adds protocol-level rejection categories:
+
+| Category | Meaning | Python exception |
+| --- | --- | --- |
+| `fingerprint-mismatch` | The bundle fingerprint does not match the link fingerprint | `lateo_poc.client.FingerprintError` |
+| `algorithm-downgrade` | The bundle algorithm registry differs from the ROBUST profile | `lateo_poc.client.ProfileError` |
+| `init-authentication-failed` | The init envelope fails AEAD authentication | `lateo_poc.client.AuthenticationError` |
+| `opk-already-consumed` | The init envelope reuses a one-time prekey that was already consumed | `lateo_poc.client.ProtocolError` |
 
 ## Deterministic CBOR: `deterministic-cbor-v1.json`
 
@@ -158,6 +170,37 @@ Operations:
 
 The first vector is the upstream RFC 8439 Section 2.8.2 example. The remaining vectors are Lateo-generated interoperability and authentication-failure cases. Fixed nonces here are public test inputs and do not change the POC's runtime nonce generation.
 
+## End-to-end handshake: `handshake-v1.json`
+
+The first protocol-level manifest covers the complete ROBUST handshake as one ordered scenario: publication and verification of both peer bundles, the X3DH-style initiator derivation with both KEM encapsulations, responder processing of the init envelope, and initiator processing of the ready confirmation. Four negative vectors cover the required rejections. All keys, seeds, recorded signatures, encapsulations, and shared secrets are public test-only material identified by the `secret_material` notice; nothing in this file may be used in a production system.
+
+### Scenario and material
+
+The manifest adds two component-wide sections shared by every vector:
+
+- `scenario` identifies the two peers and their published material. `relay_url` is fixed (`http://127.0.0.1:18787`) because the link, and therefore the transcript and every derived key, contains that URL; the Python consumer binds exactly this address. `scenario.responder.static` publishes the responder bundle in full because the transcript hashes its deterministic CBOR encoding; `scenario.responder.opks` lists the published OPK entries with their Merkle paths, and the relay hands them out in listed order. `scenario.initiator` pins the initiator bundle by fingerprint and SHA-256 of its CBOR encoding and publishes the small public fields (link, identity keys, OPK root, inbox).
+- `material` holds the deterministic and recorded inputs: the four public seeds, the recorded KEM secret keys with exactly one encapsulation per algorithm, and the recorded SLH-DSA signatures keyed by the SHA-256 digest of each domain-separated message. The recorded KEM and SLH-DSA keypairs are the ones published in the responder bundle and are deliberately reused by both peers to keep the manifest bounded; this is a fixture simplification, not a protocol recommendation. KEM public keys are therefore not duplicated in `material`: a consumer takes them from the responder bundle (`payload.spk.sntrup`, `payload.mceliece`, and `payload.identity.slh`).
+
+The test-only deterministic generation expands a seed into a byte stream as `SHA-256("lateo/test-only/randomness" || 0x00 || seed || counter)` chained from counter 0, discarding nothing. The curve and Ed25519 providers take the next 32 bytes of their stream as each private key and derive the public key. Entropy, OPK ids, queue identifiers, the bundle channel, and the two AEAD nonces are consumed from their streams in protocol order. An independent consumer can reconstruct the initiator bundle byte-for-byte from `material` with these rules; its fingerprint and digest must match the published pins.
+
+`recorded_with` records the liboqs commit and liboqs-python binding used to produce the recorded PQ material, matching the pinned environment documented in the main README.
+
+### Operations
+
+The positive vectors must be consumed in order:
+
+- `verify_published_material`: verify the responder link fingerprint (`H256(CBOR(static))`), the composite Ed25519+SLH-DSA signature over `CBOR(payload)`, and every OPK Merkle path against `payload.opk_root`; pin the initiator bundle by fingerprint and digest and check that the first published OPK is the one later consumed.
+- `initiate`: run the initiator side. The inputs are the two published initiator private X25519 keys and the initial text. Expected values include the four DH shared secrets (both orderings of each pair agree), the recorded KEM ciphertexts and shared secrets, the transcript, the root key, the init AEAD key, the session id, the ready key, both initial chains, the reply queue, the nonce, the complete init header and body, and the full init envelope CBOR encoding.
+- `accept_init`: run the responder side. The inputs are the three published responder private X25519 keys (identity, signed prekey, consumed OPK). Expected values include the recovered text, the identical transcript, root, session id, ready key, the mirrored chains, the responder session inbox, the ready envelope (nonce, header, body, full CBOR encoding), and the responder send queue after the ready confirmation. The consumed OPK secret is deleted from the responder state.
+- `process_ready`: the initiator accepts the ready confirmation, activates the advertised pairwise queue, and no chain advances.
+
+The negative vectors are self-contained fresh replays of the same scenario:
+
+- `fetch_bundle` with `input.link` (a link with a mismatching fingerprint) must fail with `fingerprint-mismatch` before any OPK is handed out.
+- `fetch_bundle` with `input.mutations` must apply each `{path, value}` mutation (dot-separated keys) to a copy of the responder static, recompute `H256(CBOR(mutated static))` — which must match `expected.fingerprint_hex` — and require `algorithm-downgrade` even though the link fingerprint matches the mutated bundle.
+- `accept_init` with `input.tampered_ct_hex` replaces the ciphertext of the delivered init envelope with the published tampered value (the final byte flipped) and requires `init-authentication-failed`; the OPK stays unconsumed.
+- `accept_init` with `input.redeliver: "init_envelope"` re-delivers the accepted init envelope bytes and requires `opk-already-consumed`.
+
 ## Python consumption
 
-`tests/test_vectors.py` consumes every entry in all seven manifests. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. The manifest inventory test fails if a JSON vector file is present without a registered consumer, and each component test dispatches every operation or fails on an unknown one.
+`tests/test_vectors.py` consumes every entry in the seven foundational manifests and validates the metadata of all eight, including `handshake-v1.json`. `tests/test_handshake_vectors.py` consumes the handshake scenario: it replays the whole manifest through the real `Client` and `Session` code paths against the in-memory relay bound to `scenario.relay_url` (port 18787 on loopback; the test fails rather than skips if that port is occupied), asserts every expected value directly from the manifest, and exercises all four rejections in fresh replays. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. The manifest inventory test fails if a JSON vector file is present without a registered consumer, and each component test dispatches every operation or fails on an unknown one.
