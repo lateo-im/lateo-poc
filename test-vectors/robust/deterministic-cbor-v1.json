@@ -1,0 +1,231 @@
+{
+  "format": "lateo-robust-foundational-vectors",
+  "version": 1,
+  "component": "deterministic-cbor",
+  "notice": "Lateo-generated vectors provide regression and interoperability coverage, not independent proof of cryptographic correctness.",
+  "encoding": "RFC 8949 length-first core deterministic encoding",
+  "vectors": [
+    {
+      "id": "cbor-rfc8949-map-array",
+      "description": "Encode the map-and-array example published in RFC 8949 Appendix A.",
+      "origin": {
+        "type": "upstream-standard",
+        "reference": "RFC 8949, Appendix A",
+        "url": "https://www.rfc-editor.org/rfc/rfc8949#appendix-A"
+      },
+      "operation": "encode_decode",
+      "input": {
+        "value": {
+          "a": 1,
+          "b": [
+            2,
+            3
+          ]
+        }
+      },
+      "expected": {
+        "cbor_hex": "a26161016162820203"
+      }
+    },
+    {
+      "id": "cbor-length-first-text-keys",
+      "description": "Sort text map keys by encoded length before lexical order, independent of insertion order.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "encode_decode",
+      "input": {
+        "value": {
+          "z": 1,
+          "aa": 2
+        },
+        "equivalent_values": [
+          {
+            "aa": 2,
+            "z": 1
+          }
+        ]
+      },
+      "expected": {
+        "cbor_hex": "a2617a0162616102"
+      }
+    },
+    {
+      "id": "cbor-nested-insertion-order",
+      "description": "Encode nested maps, arrays, text, and bytes identically for different insertion orders.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "encode_decode",
+      "input": {
+        "value": {
+          "outer": {
+            "z": [
+              1,
+              2
+            ],
+            "aa": {
+              "second": {
+                "$bytes": "00"
+              },
+              "first": "à"
+            }
+          },
+          "v": 1
+        },
+        "equivalent_values": [
+          {
+            "v": 1,
+            "outer": {
+              "aa": {
+                "first": "à",
+                "second": {
+                  "$bytes": "00"
+                }
+              },
+              "z": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "cbor_hex": "a2617601656f75746572a2617a820102626161a265666972737462c3a0667365636f6e644100"
+      }
+    },
+    {
+      "id": "cbor-nonpreferred-zero-1-byte",
+      "description": "Reject zero encoded with a non-preferred one-byte argument.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "1800"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-nonpreferred-zero-4-byte",
+      "description": "Reject zero encoded with a non-preferred four-byte argument.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "1a00000000"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-indefinite-map",
+      "description": "Reject an indefinite-length map.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "bf616101ff"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-indefinite-array",
+      "description": "Reject an indefinite-length array.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "9f01ff"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-indefinite-byte-string",
+      "description": "Reject an indefinite-length byte string.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "5f4100ff"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-unsorted-map-keys",
+      "description": "Reject map keys that are not in deterministic order.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "a262616101617a02"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-duplicate-map-key",
+      "description": "Reject a duplicate map key.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "a2616101616102"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    },
+    {
+      "id": "cbor-trailing-data",
+      "description": "Reject data trailing the first complete CBOR object.",
+      "origin": {
+        "type": "lateo-generated",
+        "reference": "lateo-poc@a434eaff3a91e6b512c1f20428bf052b6367ca93",
+        "purpose": "regression and interoperability"
+      },
+      "operation": "decode",
+      "input": {
+        "cbor_hex": "a000"
+      },
+      "expected": {
+        "error": "invalid-cbor"
+      }
+    }
+  ]
+}

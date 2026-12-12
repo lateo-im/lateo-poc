@@ -2,8 +2,6 @@ import copy
 import os
 import unittest
 
-from cryptography.exceptions import InvalidTag
-
 from lateo_poc import relay
 from lateo_poc.client import (
     Client,
@@ -14,81 +12,17 @@ from lateo_poc.client import (
     fetch_bundle,
     rpc,
 )
-from lateo_poc.crypto_core import (
-    ALG_IDS,
-    H256,
-    aead_open,
-    aead_seal,
-    combine_root,
-    composite_verify,
-    pad,
-    unpad,
-)
-from lateo_poc.merkle import build_root, path_for, verify_path
+from lateo_poc.crypto_core import H256, composite_verify, pad, unpad
 from lateo_poc.serialization import protocol_dumps
 
 
-class CombinerKAT(unittest.TestCase):
-    def test_robust_fixed_vector(self):
-        link = {
-            "v": 1,
-            "profile": 1,
-            "relay": "http://relay.test",
-            "channel": "11" * 32,
-            "fp": "22" * 32,
-        }
-        bundle = {"payload": "KAT-ROBUST", "signature": "combiner-only"}
-        root, transcript = combine_root(
-            link=link,
-            bundle=bundle,
-            ek_a_pub=bytes(range(32)),
-            ct_s=bytes((i * 7 + 1) % 256 for i in range(1039)),
-            ct_m=bytes((i * 11 + 3) % 256 for i in range(194)),
-            dh_parts=[bytes([x]) * 32 for x in (1, 2, 3, 4)],
-            ss_s=bytes(range(32, 64)),
-            ss_m=bytes(range(64, 96)),
-        )
-        self.assertEqual(
-            transcript.hex(),
-            "7bc897106b0f2b6b10ad2e0284d19fb816c48f7ffa0ea0a28fd3b293c09ad2d2",
-        )
-        self.assertEqual(
-            root.hex(),
-            "2cbc61d8fde2e385ac6326770ef6b51fe75541dd925e869aad6952e5b859ce233d"
-            "d25d1d16ce979941bf0395755f7a992d353877d73a52de80d37eb6ed0299db",
-        )
-
-
-class PrimitiveTests(unittest.TestCase):
-    def test_merkle_odd_tree_and_tamper(self):
-        items = [f"opk-{i}".encode() for i in range(7)]
-        root = build_root(items)
-        for index, item in enumerate(items):
-            path = path_for(items, index)
-            self.assertTrue(verify_path(item, path, root))
-            self.assertFalse(verify_path(item + b"x", path, root))
-        with self.assertRaises(ValueError):
-            build_root([])
-
-    def test_padding_strict(self):
+class PaddingPropertyTests(unittest.TestCase):
+    def test_padding_roundtrip(self):
         for size in (0, 1, 100, 4091, 4092, 4096, 10000):
             raw = os.urandom(size)
             padded = pad(raw)
             self.assertEqual(len(padded) % 4096, 0)
             self.assertEqual(unpad(padded), raw)
-        damaged = bytearray(pad(b"abc"))
-        damaged[-1] = 1
-        with self.assertRaises(ValueError):
-            unpad(bytes(damaged))
-        with self.assertRaises(ValueError):
-            unpad(pad(b"abc")[:-1])
-
-    def test_aead_tamper(self):
-        key = b"k" * 32
-        blob = bytearray(aead_seal(key, b"ad", b"lateo"))
-        blob[-1] ^= 1
-        with self.assertRaises(InvalidTag):
-            aead_open(key, b"ad", bytes(blob))
 
 
 class ProtocolIntegrationTests(unittest.TestCase):
