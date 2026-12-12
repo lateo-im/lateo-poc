@@ -37,7 +37,7 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(manifest["component"], component)
                 self.assertIn("not independent proof", manifest["notice"])
                 self.assertTrue(manifest["vectors"])
-                if component in {"hkdf", "combiner", "aead", "handshake"}:
+                if component in {"hkdf", "combiner", "aead", "handshake", "ratchet"}:
                     self.assertIn("public test-only", manifest["secret_material"])
                 for vector in manifest["vectors"]:
                     identifier = vector["id"]

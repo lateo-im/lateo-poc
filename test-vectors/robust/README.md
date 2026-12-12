@@ -3,7 +3,7 @@
 This directory contains versioned, language-neutral vectors for the Lateo ROBUST proof of concept in two families:
 
 - **foundational** manifests (`format: lateo-robust-foundational-vectors`) covering isolated deterministic building blocks: deterministic CBOR, H256, HKDF, the ROBUST combiner, Merkle OPK commitments, padding, and AEAD;
-- **protocol** manifests (`format: lateo-robust-protocol-vectors`) covering composed end-to-end scenarios; the first one covers the complete ROBUST handshake.
+- **protocol** manifests (`format: lateo-robust-protocol-vectors`) covering composed end-to-end scenarios; the first one covers the complete ROBUST handshake and the second the ordered bidirectional ratchet from a fixed initial session state.
 
 JSON is used only for these interchange manifests. It is not a protocol serialization and must not be used for signatures, hashes, transcripts, associated data, or protocol envelopes. Objects identified as protocol structures must be encoded with the deterministic CBOR rules below before entering the cryptographic path.
 
@@ -70,6 +70,13 @@ The handshake manifest adds protocol-level rejection categories:
 | `algorithm-downgrade` | The bundle algorithm registry differs from the ROBUST profile | `lateo_poc.client.ProfileError` |
 | `init-authentication-failed` | The init envelope fails AEAD authentication | `lateo_poc.client.AuthenticationError` |
 | `opk-already-consumed` | The init envelope reuses a one-time prekey that was already consumed | `lateo_poc.client.ProtocolError` |
+
+The ratchet manifest adds two further rejection categories:
+
+| Category | Meaning | Python exception |
+| --- | --- | --- |
+| `message-replay` | A message envelope that was already processed is redelivered | `lateo_poc.client.ReplayError` |
+| `message-out-of-order` | A message arrives while the session expects a different message number, which the POC does not support | `lateo_poc.client.ProtocolError` |
 
 ## Deterministic CBOR: `deterministic-cbor-v1.json`
 
@@ -201,6 +208,31 @@ The negative vectors are self-contained fresh replays of the same scenario:
 - `accept_init` with `input.tampered_ct_hex` replaces the ciphertext of the delivered init envelope with the published tampered value (the final byte flipped) and requires `init-authentication-failed`; the OPK stays unconsumed.
 - `accept_init` with `input.redeliver: "init_envelope"` re-delivers the accepted init envelope bytes and requires `opk-already-consumed`.
 
+## Bidirectional ratchet: `ratchet-v1.json`
+
+The second protocol manifest covers the ordered ROBUST ratchet from a fixed initial session state: the state captured after one recording run of the real clients and handshake at the referenced revision. A consumer constructs the two sessions directly from the published state — root key, transcript, per-peer DH keys, the shared recorded KEM keypairs, and the two pairwise queues — and replays the ready confirmation plus seven messages per direction through the real session code paths. The fixed relay URL (`http://127.0.0.1:18788`, distinct from the handshake manifest's port) is bound by the Python consumer, which fails rather than skips if the port is occupied.
+
+### Scenario and material
+
+`scenario.initial_state` publishes, per peer, the construction inputs: the root key and transcript (shared), the private DH key with the peer DH public key, the pre-ready send queue (the responder's contact inbox, which carries no ratchet traffic), the receive queue, and the ready flag. `scenario.initial_state.peer_kem` publishes the sntrup761 public key in full and pins the Classic McEliece public key by SHA-256: it is the same recorded keypair published in `handshake-v1.json` and is deliberately not duplicated, so the roughly 1 MB key appears exactly once in the whole vector suite; a consumer must verify the digest and take the bytes from the handshake manifest's responder bundle.
+
+`material` holds the deterministic seeds (curve for the DH ratchet keypairs, nonce for the ready envelope and every message), the recorded KEM secret keys, one SLH-DSA keypair (unused: the ratchet signs nothing), and the recorded encapsulations in scenario order: four sntrup761 (messages A3, A6, B3, B6) and two Classic McEliece (A6, B6). The entropy and Ed25519 seeds are required by the hook construction and are not consumed by this scenario. As in the handshake manifest, KEM public keys are injected by the consumer and not duplicated in `material`.
+
+### Operations
+
+The positive vectors must be consumed in order:
+
+- `verify_initial_state`: both sessions constructed from the published state derive the same session id, ready key, and mirrored initial chains.
+- `send_ready`: the responder's ready envelope, advertising the dedicated pairwise queue.
+- `process_ready`: the initiator activates the pairwise queue and advances no chain.
+- `send` (fourteen, in order): messages A1–A6, B1–B6, A7, B7 — seven per direction. The schedule observes the DH ratchet at A1, B1, A7 and B7 (the session start and every direction change), the sntrup761 refresh at messages 3 and 6 of each direction, and the Classic McEliece refresh at message 6. Every expected value is published: the complete header and body, the nonce, the message key, the chain before and after the transition, the DH secret and public ratchet key or the KEM ciphertexts and shared secrets when the step occurs, and the full envelope CBOR encoding. The receiver reproduces the same chain transition and plaintext.
+- `verify_final_state`: mirrored chains and counters on both peers.
+
+The negative vectors are self-contained fresh replays of the same scenario:
+
+- `receive` with `input.redeliver` re-delivers a published message envelope that the receiver has already processed and requires `message-replay`; the session state is unchanged after the rejection.
+- `receive` with `input.deliver` and `input.after_receiving` delivers the initiator's third envelope while the responder expects the second and requires `message-out-of-order`; the session state is unchanged after the rejection.
+
 ## Python consumption
 
-`tests/test_vectors.py` consumes every entry in the seven foundational manifests and validates the metadata of all eight, including `handshake-v1.json`. `tests/test_handshake_vectors.py` consumes the handshake scenario: it replays the whole manifest through the real `Client` and `Session` code paths against the in-memory relay bound to `scenario.relay_url` (port 18787 on loopback; the test fails rather than skips if that port is occupied), asserts every expected value directly from the manifest, and exercises all four rejections in fresh replays. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. The manifest inventory test fails if a JSON vector file is present without a registered consumer, and each component test dispatches every operation or fails on an unknown one.
+`tests/test_vectors.py` consumes every entry in the seven foundational manifests and validates the metadata of all nine, including `handshake-v1.json` and `ratchet-v1.json`. `tests/test_handshake_vectors.py` consumes the handshake scenario: it replays the whole manifest through the real `Client` and `Session` code paths against the in-memory relay bound to `scenario.relay_url` (port 18787 on loopback; the test fails rather than skips if that port is occupied), asserts every expected value directly from the manifest, and exercises all four rejections in fresh replays. `tests/test_ratchet_vectors.py` consumes the ratchet scenario the same way from the fixed initial session state (port 18788), verifies the McEliece digest against `handshake-v1.json`, re-derives every chain transition from the published step inputs with the production KDF methods, and exercises both rejections in fresh replays with state-unchanged assertions plus a recorded-material exhaustion guard. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. The manifest inventory test fails if a JSON vector file is present without a registered consumer, and each component test dispatches every operation or fails on an unknown one.
