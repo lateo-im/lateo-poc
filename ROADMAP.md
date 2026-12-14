@@ -16,28 +16,27 @@ The test-vector and reproducibility workstream is complete and released:
 - The release is tagged `poc-0.3.0` on merge commit `2c40c0b` with English
   release notes.
 
-## Active workstream: ratchet state-machine hardening
+## Implemented: ratchet state-machine hardening
 
-The design phase is active in issue #16, tracked by
-[`docs/ratchet-state-machine.md`](docs/ratchet-state-machine.md). It defines
-the receive-side state machine and resource bounds required to add:
+The ratchet state-machine workstream is implemented and reviewed:
 
-- skipped message keys;
-- an explicit `MAX_SKIP` policy;
-- out-of-order delivery and recovery after losses;
-- bounded replay and skipped-key storage;
-- regression and protocol vectors for the new behavior.
+- PRs #17, #19, and #20 approved the design and its resource, terminal-state,
+  and Q1–Q5 decisions in
+  [`docs/ratchet-state-machine.md`](docs/ratchet-state-machine.md).
+- PR #22 implemented bounded skipped-key, pending, replay, and diagnostic-event
+  state; strict structural admission; out-of-order drain and terminal guards;
+  and the `ratchet-v2.json` plus manifest-registry migration.
+- PR #24 resolved the post-merge review finding in the aggregate `poll()` test.
+  Final code commit `ffd8cf83e569868fb1d70b34a9e1a0b620d8b1fc` passed
+  post-merge CI with the 82-test suite and demo.
+- Accumulated limitations and the release gate are recorded in
+  [`docs/ratchet-state-machine-release-readiness.md`](docs/ratchet-state-machine-release-readiness.md);
+  the [English release notes](docs/ratchet-state-machine-release-notes.md)
+  remain a draft.
 
-Sequencing:
-
-1. Merge the design document (this workstream's first PR); architectural
-   questions listed in it go to the orchestrator for decisions.
-2. Open the implementation issue and PR for the state machine, its unit tests,
-   and the `ratchet-v2.json` vector supersession plan recorded in the design.
-3. After merge and green post-merge CI, review accumulated limitations for the
-   next release gate.
-
-The current handshake and ordered-ratchet vectors are the regression baseline. They must be extended deliberately, not weakened to make the new state machine compatible with the old limitations.
+The release version and milestone are undecided. Before any user-approved tag,
+the documentation closeout must merge and CI must pass on the exact resulting
+release-candidate commit. No release or tag is implied by this status.
 
 ## Subsequent protocol work: fresh PQ prekeys
 
