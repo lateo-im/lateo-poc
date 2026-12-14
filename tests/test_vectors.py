@@ -16,7 +16,6 @@ from vector_support import (
     ERROR_TYPES,
     MANIFEST_FORMATS,
     VECTOR_FILES,
-    VECTOR_ROOT,
     load_manifest,
     protocol_value,
 )
@@ -24,10 +23,10 @@ from vector_support import (
 
 class ManifestTests(unittest.TestCase):
     def test_inventory_metadata_and_identifiers(self):
-        self.assertEqual(
-            {path.name for path in VECTOR_ROOT.glob("*.json")},
-            set(VECTOR_FILES.values()),
-        )
+        # File-set integrity is owned by the manifest-registry consumer
+        # (tests/test_manifest_registry.py, design §17: R = P, exactly one
+        # active manifest per registered consumer, archived digests frozen).
+        # This test validates the metadata of every active manifest.
         identifiers = set()
         for component in VECTOR_FILES:
             with self.subTest(component=component):

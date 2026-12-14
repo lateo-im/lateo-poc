@@ -1,0 +1,69 @@
+{
+ "format": "lateo-robust-manifest-registry",
+ "version": 1,
+ "notice": "Administrative manifest inventory, not a protocol object. Every protocol manifest in this directory is registered with its status and SHA-256 digest; the registry never registers itself. Archived manifests are byte-frozen: their recorded digest is an integrity consumer and any edit fails the suite. Active-manifest digests are registration-time snapshots, refreshed when the manifest changes and enforced at archival. Active manifests retain their behavioral consumers in the test suite; archived manifests retain none.",
+ "manifests": [
+  {
+   "file": "deterministic-cbor-v1.json",
+   "component": "deterministic-cbor",
+   "status": "active",
+   "sha256": "ae5a8cfa34e402ea5b0cb9d3e2bcdca87fe8a2a2ffbe7153fa695fb89e52f2f1"
+  },
+  {
+   "file": "h256-v1.json",
+   "component": "h256",
+   "status": "active",
+   "sha256": "8b6a08352829eb1eeb6dd2cf20172266cd38fed2925f24643421baa911d9af1a"
+  },
+  {
+   "file": "hkdf-v1.json",
+   "component": "hkdf",
+   "status": "active",
+   "sha256": "96d6359102fe3c040239c34270f9f9a03d5c261b6b01fdd4476e2f256af20ec8"
+  },
+  {
+   "file": "combiner-v1.json",
+   "component": "combiner",
+   "status": "active",
+   "sha256": "4f4c797568bcfb77eab7fef0d1f5d2748025eee7e0f8363c5fb1c2c322c84f90"
+  },
+  {
+   "file": "merkle-v1.json",
+   "component": "merkle",
+   "status": "active",
+   "sha256": "0803f9dcc4ef13829655ea59434e5602ab6aac0a779217dd79ecd0cb4204b204"
+  },
+  {
+   "file": "padding-v1.json",
+   "component": "padding",
+   "status": "active",
+   "sha256": "93732477ee0974b612b7a9c501c66c5bed10c871265a3dff3934611ed6b4fbf7"
+  },
+  {
+   "file": "aead-v1.json",
+   "component": "aead",
+   "status": "active",
+   "sha256": "db93d9e89214780005b06c66f5ecae64d84ef68f64a5f2edcbb1fbfb4dc2fa09"
+  },
+  {
+   "file": "handshake-v1.json",
+   "component": "handshake",
+   "status": "active",
+   "sha256": "4f0b4745345fe4bddb364bef9796626ea382f981780fb818e217f6120cede7ab"
+  },
+  {
+   "file": "ratchet-v1.json",
+   "component": "ratchet",
+   "status": "archived",
+   "sha256": "b02f0265d8fe071bf429a95c4017c5fcea975296ac3cf91dd06e9c6dce869e1e",
+   "successor": "ratchet-v2.json",
+   "reason": "Superseded by ratchet-v2.json with the bounded out-of-order ratchet state machine of issue #21: its receive-behavior expectations describe the ordered-only POC and remain historically true for the revision that recorded them. The file is byte-frozen; only its registry digest is consumed."
+  },
+  {
+   "file": "ratchet-v2.json",
+   "component": "ratchet",
+   "status": "active",
+   "sha256": "bd1cc2d4b07415ecf52b9b8ce3ae2f1bf98fb1b9d3f45a713294dbccde79c415"
+  }
+ ]
+}

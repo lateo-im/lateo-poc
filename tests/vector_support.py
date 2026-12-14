@@ -6,7 +6,9 @@ from cryptography.exceptions import InvalidTag
 
 from lateo_poc.client import (
     AuthenticationError,
+    DesynchronizationError,
     FingerprintError,
+    PendingOverflowError,
     ProfileError,
     ProtocolError,
     ReplayError,
@@ -14,6 +16,9 @@ from lateo_poc.client import (
 
 
 VECTOR_ROOT = Path(__file__).resolve().parents[1] / "test-vectors" / "robust"
+# The active manifest per component. Archived manifests stay in the
+# directory under manifest-registry.json hash-integrity consumption and
+# have no behavioral consumer (design §17).
 VECTOR_FILES = {
     "deterministic-cbor": "deterministic-cbor-v1.json",
     "h256": "h256-v1.json",
@@ -23,7 +28,7 @@ VECTOR_FILES = {
     "padding": "padding-v1.json",
     "aead": "aead-v1.json",
     "handshake": "handshake-v1.json",
-    "ratchet": "ratchet-v1.json",
+    "ratchet": "ratchet-v2.json",
 }
 # Foundational manifests cover isolated building blocks; protocol manifests
 # cover composed end-to-end scenarios.
@@ -50,6 +55,9 @@ ERROR_TYPES = {
     "opk-already-consumed": ProtocolError,
     "message-replay": ReplayError,
     "message-out-of-order": ProtocolError,
+    "message-desynchronized": DesynchronizationError,
+    "pending-store-overflow": PendingOverflowError,
+    "message-authentication-failed": AuthenticationError,
 }
 
 

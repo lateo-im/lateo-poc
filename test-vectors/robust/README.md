@@ -3,7 +3,9 @@
 This directory contains versioned, language-neutral vectors for the Lateo ROBUST proof of concept in two families:
 
 - **foundational** manifests (`format: lateo-robust-foundational-vectors`) covering isolated deterministic building blocks: deterministic CBOR, H256, HKDF, the ROBUST combiner, Merkle OPK commitments, padding, and AEAD;
-- **protocol** manifests (`format: lateo-robust-protocol-vectors`) covering composed end-to-end scenarios; the first one covers the complete ROBUST handshake and the second the ordered bidirectional ratchet from a fixed initial session state.
+- **protocol** manifests (`format: lateo-robust-protocol-vectors`) covering composed end-to-end scenarios; the first one covers the complete ROBUST handshake, and the ratchet family covers the bidirectional ratchet from a fixed initial session state — `ratchet-v1.json` (archived) for the ordered-only POC and `ratchet-v2.json` (active) for the bounded out-of-order state machine.
+
+An administrative `manifest-registry.json` inventories every protocol manifest with its status and SHA-256 digest; the registry never registers itself. See [Manifest registry](#manifest-registry-manifest-registryjson).
 
 JSON is used only for these interchange manifests. It is not a protocol serialization and must not be used for signatures, hashes, transcripts, associated data, or protocol envelopes. Objects identified as protocol structures must be encoded with the deterministic CBOR rules below before entering the cryptographic path.
 
@@ -71,12 +73,22 @@ The handshake manifest adds protocol-level rejection categories:
 | `init-authentication-failed` | The init envelope fails AEAD authentication | `lateo_poc.client.AuthenticationError` |
 | `opk-already-consumed` | The init envelope reuses a one-time prekey that was already consumed | `lateo_poc.client.ProtocolError` |
 
-The ratchet manifest adds two further rejection categories:
+The ratchet manifests add further rejection categories. The v1 categories remain historically valid for the ordered-only POC:
 
 | Category | Meaning | Python exception |
 | --- | --- | --- |
 | `message-replay` | A message envelope that was already processed is redelivered | `lateo_poc.client.ReplayError` |
-| `message-out-of-order` | A message arrives while the session expects a different message number, which the POC does not support | `lateo_poc.client.ProtocolError` |
+| `message-out-of-order` | A message arrives while the session expects a different message number, which the ordered-only POC does not support (archived v1 behavior) | `lateo_poc.client.ProtocolError` |
+
+The active `ratchet-v2.json` adds:
+
+| Category | Meaning | Python exception |
+| --- | --- | --- |
+| `message-desynchronized` | A structurally valid counter gap exceeds `MAX_SKIP` (or the session is already terminal) and the session desynchronizes | `lateo_poc.client.DesynchronizationError` |
+| `pending-store-overflow` | The bounded pending store is full at a direct `receive_blob()` admission; the candidate is dropped with an event | `lateo_poc.client.PendingOverflowError` |
+| `message-authentication-failed` | A structurally valid envelope fails its AEAD open after full derivation staging | `lateo_poc.client.AuthenticationError` |
+
+The `message-out-of-order` category is not used by any active manifest: the behavior it described is superseded by the `receive_reordered` acceptance vectors of `ratchet-v2.json`.
 
 ## Deterministic CBOR: `deterministic-cbor-v1.json`
 
@@ -208,7 +220,17 @@ The negative vectors are self-contained fresh replays of the same scenario:
 - `accept_init` with `input.tampered_ct_hex` replaces the ciphertext of the delivered init envelope with the published tampered value (the final byte flipped) and requires `init-authentication-failed`; the OPK stays unconsumed.
 - `accept_init` with `input.redeliver: "init_envelope"` re-delivers the accepted init envelope bytes and requires `opk-already-consumed`.
 
-## Bidirectional ratchet: `ratchet-v1.json`
+## Bidirectional ratchet: `ratchet-v1.json` (archived)
+
+> **Supersession note.** This manifest is archived: its receive-behavior
+> expectations describe the ordered-only POC and remain historically true
+> for the revision that recorded them. `ratchet-v2.json` is the sole active
+> ratchet manifest; it re-pins every still-valid v1 case byte-identically
+> and supersedes the `ratchet-out-of-order-rejected` case, whose behavior
+> the bounded out-of-order state machine now accepts through the pure-gap
+> derivation row. `ratchet-v1.json` stays in the repository byte-frozen:
+> its recorded registry digest is the only remaining consumer, and any edit
+> to the file fails the suite.
 
 The second protocol manifest covers the ordered ROBUST ratchet from a fixed initial session state: the state captured after one recording run of the real clients and handshake at the referenced revision. A consumer constructs the two sessions directly from the published state — root key, transcript, per-peer DH keys, the shared recorded KEM keypairs, and the two pairwise queues — and replays the ready confirmation plus seven messages per direction through the real session code paths. The fixed relay URL (`http://127.0.0.1:18788`, distinct from the handshake manifest's port) is bound by the Python consumer, which fails rather than skips if the port is occupied.
 
@@ -231,8 +253,39 @@ The positive vectors must be consumed in order:
 The negative vectors are self-contained fresh replays of the same scenario:
 
 - `receive` with `input.redeliver` re-delivers a published message envelope that the receiver has already processed and requires `message-replay`; the session state is unchanged after the rejection.
-- `receive` with `input.deliver` and `input.after_receiving` delivers the initiator's third envelope while the responder expects the second and requires `message-out-of-order`; the session state is unchanged after the rejection.
+- `receive` with `input.deliver` and `input.after_receiving` delivers the initiator's third envelope while the responder expects the second and requires `message-out-of-order`; the session state is unchanged after the rejection. This behavior is superseded in v2 by `ratchet-out-of-order-accepted`.
+
+## Bounded out-of-order ratchet: `ratchet-v2.json`
+
+The active ratchet manifest covers the bounded out-of-order state machine from the same fixed initial state, the same handshake cross-reference, and the same recorded material conventions as v1. All eighteen positive v1 cases and the replay rejection are re-pinned byte-identically — the send path and the in-order receive path must not change a single byte — and the superseded out-of-order rejection is re-recorded as an acceptance, together with the new cases enumerated in the design: a two-counter pure gap ahead of a boundary-carrying envelope; pending storage behind a withheld DH-carrying envelope followed by a full drain; pending storage behind a withheld epoch envelope; replay after out-of-order acceptance; forged excessive-gap desynchronization; a state-unchanged authentication failure after full staging; and a capacity deferral with later in-order recovery.
+
+### Operations
+
+The positive, `receive`, and `verify_*` operations are unchanged from v1. The new `receive_reordered` operation drives one fresh replay per case:
+
+- `input.send` lists published `send` vector ids. The consumer sends each in the listed order through the real send path and asserts that every produced envelope is byte-identical to the vector's published `envelope_cbor_hex` — the send-path wire bytes are pinned across the migration.
+- `input.steps` is an ordered list of steps, each consumed against the matching entry of `expected.steps`:
+  - `{"deliver": "<vid>"}` — the harness consumes the relay queue (it controls delivery order), re-posts the referenced envelope, and polls. The expectation pins `texts` (the flattened delivery result; an empty list is a pending admission) and, where the case requires it, a `state` pin and `events_contains` event templates.
+  - `{"redeliver": "<vid>"}` — the same envelope is posted again; the expectation pins the `error` category.
+  - `{"post_forged": true}` — the envelope in `input.forged_envelope_cbor_hex` (full CBOR bytes) is posted and polled. The expectation pins the `error` category and either a full terminal `state` pin or `state_unchanged: true`, which the consumer verifies against a complete pre/post session snapshot including the event log.
+  - `{"seed_skipped_keys": {"key_hex", "first_counter", "count"}}` — the sanctioned test-only store seeding of the design's test plan: the receiver's current skipped-key generation is pre-filled with `count` keys for counters `first_counter..first_counter+count-1`, each derived as `H256("lateo/test-only/skipped-seed" || seed || counter_be64)` with the public test-only `seed`. The keys fill capacity and are never used; the expectation for the step is empty.
+- A `state` pin asserts the receiver's `recv_n`, `send_n`, `generation`, `desynchronized`, `desync_reason`, `pending_counters`, and either the exact `skipped_keys_hex` mapping or a `skipped_keys_count` when the store is too large to pin; a terminal pin additionally carries `recv_chain_cleared: true`.
+
+Forged-envelope provenance: the excessive-gap case reuses the first message's ciphertext bytes as deterministic filler (the D1 trigger is pre-authentication and involves no KEM material); the authentication-failure case is the third message's real envelope with the final ciphertext byte flipped, so its decapsulation passes through the recorded material and only the body fails.
+
+## Manifest registry: `manifest-registry.json`
+
+The registry inventories every protocol manifest in this directory. It is administrative JSON state, not a protocol manifest, and it never registers itself. Each entry carries the file, its component, its status (`active` or `archived`), and the SHA-256 digest of the file's bytes; archived entries additionally carry the successor and the reason.
+
+The inventory is one executable equation, verified by the registry consumer in the implementation PR's tests: with `D` the JSON files in the directory, `P` the protocol manifests (`D` without the registry itself), `R` the registered manifests, and `A`/`C` the active/archived partition of `R`,
+
+- `R = P`: every JSON file other than the registry is registered, every registered manifest exists, and the registry contains no entry for itself;
+- exactly one ratchet manifest is active: `ratchet-v2.json`, so `ratchet-v1.json` is in `C`;
+- every active manifest retains at least one behavioral consumer in the suite, and no archived manifest has one;
+- every archived manifest matches its recorded SHA-256 digest byte for byte, so any edit to a published expectation fails CI.
+
+Active-manifest digests are registration-time snapshots: they are refreshed when the manifest changes and enforced at archival, because active manifests legitimately gain vectors. No manifest or inventory case may be skipped silently: an unregistered manifest file fails `R = P`, a registered-but-deleted file fails it too, and an edit to an archived manifest fails the digest check.
 
 ## Python consumption
 
-`tests/test_vectors.py` consumes every entry in the seven foundational manifests and validates the metadata of all nine, including `handshake-v1.json` and `ratchet-v1.json`. `tests/test_handshake_vectors.py` consumes the handshake scenario: it replays the whole manifest through the real `Client` and `Session` code paths against the in-memory relay bound to `scenario.relay_url` (port 18787 on loopback; the test fails rather than skips if that port is occupied), asserts every expected value directly from the manifest, and exercises all four rejections in fresh replays. `tests/test_ratchet_vectors.py` consumes the ratchet scenario the same way from the fixed initial session state (port 18788), verifies the McEliece digest against `handshake-v1.json`, re-derives every chain transition from the published step inputs with the production KDF methods, and exercises both rejections in fresh replays with state-unchanged assertions plus a recorded-material exhaustion guard. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. The manifest inventory test fails if a JSON vector file is present without a registered consumer, and each component test dispatches every operation or fails on an unknown one.
+`tests/test_vectors.py` consumes every entry in the seven foundational manifests and validates the metadata of every active manifest, including `handshake-v1.json` and `ratchet-v2.json`. `tests/test_handshake_vectors.py` consumes the handshake scenario: it replays the whole manifest through the real `Client` and `Session` code paths against the in-memory relay bound to `scenario.relay_url` (port 18787 on loopback; the test fails rather than skips if that port is occupied), asserts every expected value directly from the manifest, and exercises all four rejections in fresh replays. `tests/test_ratchet_vectors.py` consumes the active ratchet scenario the same way from the fixed initial session state (port 18788), verifies the McEliece digest against `handshake-v1.json`, re-derives every chain transition from the published step inputs with the production KDF methods, asserts that every fresh-replay send reproduces the published envelope bytes, and consumes every `receive` and `receive_reordered` vector — including the forged, replay, and capacity cases — with state-unchanged assertions plus a recorded-material exhaustion guard. `tests/test_manifest_registry.py` is the registry consumer verifying the executable inventory equation; it is the only consumer of `manifest-registry.json`. `tests/test_ratchet_state_machine.py` is the state machine's unit suite covering the design's implementation test plan. `tests/vector_support.py` resolves files relative to the repository rather than the process working directory. File-set integrity is owned by the registry consumer (an unregistered file fails `R = P`), and each component test dispatches every operation or fails on an unknown one.

@@ -80,6 +80,10 @@ class RecordedKemFactory:
     def __init__(self, fixture: dict):
         self._records = fixture["kems"]
         self._indices = {alg: 0 for alg in self._records}
+        # Test-only observability counters for the aggregate-cost tests
+        # (design §16 item 12); they never influence any recorded operation.
+        self.encap_count = 0
+        self.decap_count = 0
 
     def __call__(self, alg: str, secret_key: bytes | None = None):
         return RecordedKem(self, alg, secret_key)
@@ -94,6 +98,7 @@ class RecordedKemFactory:
         except IndexError as exc:
             raise AssertionError(f"exhausted {alg} recorded encapsulations") from exc
         self._indices[alg] += 1
+        self.encap_count += 1
         return (
             bytes.fromhex(encapsulation["ciphertext_hex"]),
             bytes.fromhex(encapsulation["shared_secret_hex"]),
@@ -145,6 +150,7 @@ class RecordedKem:
             raise AssertionError("recorded decapsulation requires its test secret key")
         ss = Kem(self.alg, self.sk).decap(ct)
         self.factory.check_decapsulation(self.alg, ct, ss)
+        self.factory.decap_count += 1
         return ss
 
 
