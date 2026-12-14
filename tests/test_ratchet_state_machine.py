@@ -1242,28 +1242,26 @@ class AggregateCostTests(unittest.TestCase):
         texts = [f"b{i}" for i in range(1, 70)]
         blobs = [a.send(text) for text in texts]
         harness = self.harness
-        # Fill the pending store out of order, then deliver one batch of
-        # B = 3 in-order commits, each releasing part of the store.
+        # Fill the pending store out of order, then post one batch of B = 2
+        # in-order commits; the first releases the store and the second commits.
         for blob in blobs[2:66]:
             self.assertEqual(harness.deliver(b, blob), [])
         self.assertEqual(len(b.pending), 64)
+        batch = 2
+        for blob in blobs[:batch]:
+            harness.post(b, blob)
         kem.decap_count.clear()
         b.chain_steps = 0
-        for blob in blobs[:2]:
-            harness.post(b, blob)
-        delivered = []
-        delivered.extend(harness.deliver(b, blobs[0]))
-        batch = 1
-        delivered.extend(harness.deliver(b, blobs[1]))
-        batch += 1
-        total_texts = len(delivered)
+        delivered = b.poll()
         sntru = kem.decap_count.get("sntrup761", 0)
         mceliece = kem.decap_count.get("Classic-McEliece-6960119", 0)
+        self.assertEqual(delivered, texts[:66])
+        self.assertLessEqual(sntru + mceliece, 4 * batch + 128)
         self.assertLessEqual(
-            sntru + mceliece, 4 * batch + 128 + 2 * batch
+            b.chain_steps, batch * (MAX_SKIP + 1) + (batch + 64)
         )
-        self.assertLessEqual(b.chain_steps, batch * (MAX_SKIP + 1) + 65)
-        self.assertLessEqual(total_texts, batch + 64)
+        self.assertLessEqual(len(delivered), batch + 64)
+        self.assertEqual(b.pending, {})
         self.assertLessEqual(len(b.pending), MAX_PENDING)
 
 
