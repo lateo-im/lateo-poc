@@ -1,9 +1,10 @@
 # Bounded skipped-key and out-of-order ratchet semantics — design
 
-- Status: approved with orchestrator amendments; implementation is a separate
-  issue and PR.
+- Status: approved with orchestrator amendments; revised after the orchestrator
+  review of merged PR #19; implementation is a separate issue and PR.
 - Baseline: `main` at `0c73a89` (this design merged as PR #17 from baseline
-  `2c40c0b`, `poc-0.3.0`).
+  `2c40c0b`, `poc-0.3.0`); this revision is written against `main` at
+  `513b26d` (PR #19).
 - Canonical reference: `lateo-im/lateo` `docs/protocol.en.md` §8 (message ratchet,
   `MAX_SKIP = 1000` per chain, new agreement after desynchronization).
 - Tracking issue: #16, amended per the orchestrator review in #18. This document
@@ -22,6 +23,27 @@ bound rather than a one-to-one claim (§3.3); aggregate drain cost is budgeted
 (§7.3); an archived-manifest registry with an immutability hash is added to
 the vector migration plan (§17); and `S` is the existing `send_n` counter,
 not a new variable (§4.2).
+
+Revision (orchestrator review of PR #19): this documentation-only follow-up
+corrects the remaining internal inconsistencies found in review, without
+reopening any Q1–Q5 decision and without changing algorithms, parameters,
+wire structures, production code, or vector expectations. The aggregate
+`poll()` accounting is corrected to `4B + 128` KEM decapsulations, the
+direct-derivation hash-work factor `MAX_SKIP + 1` is stated explicitly, and
+the 22 sntrup761 / 11 McEliece figures are scoped to one drain (§7.3, §10);
+the pending-memory estimate is replaced by a derived worst case — 72 KiB per
+entry, 4.5 MiB per full store — made defensible by structural size pins at
+admission and an implementation-test requirement (§5, §7.1, §16); the
+diagnostic event log is bounded at `MAX_EVENTS = 256`, retaining the newest
+records (§4.2, §10, §14); terminal-state semantics are completed with a
+public, idempotent `abandon()` for D3 and post-terminal
+`DesynchronizationError` from `receive_blob()`, `poll()`, and `send()` —
+`poll()` checked before relay consumption — under a narrow
+orchestrator-approved exception to the previous unchanged-`send()`
+constraint (§11, §12); the mutation and snapshot rules are stated as an
+explicit taxonomy instead of a blanket claim (§9.1); and the
+manifest-registry inventory is an executable equation that excludes the
+registry itself (§16, §17).
 
 ## 1. Scope and non-goals
 
@@ -68,8 +90,9 @@ Two facts drive the whole design:
 The current implementation accepts only `n == recv_n + 1`, keeps replay digests
 in an unbounded set, and stores nothing for skipped or future messages
 (`lateo_poc/client.py`, `Session.receive_blob`). This design replaces the strict
-ordering check with a bounded state machine while keeping `send()` and the wire
-format byte-identical.
+ordering check with a bounded state machine while keeping the wire format
+byte-identical and `send()` byte-identical on the active path; the only
+approved `send()` change is a terminal-state entry guard (§11, §12).
 
 ## 3. Message classification
 
@@ -204,9 +227,9 @@ confirmed this outcome for the workstream (§15, §19 Q1–Q2).
 
 | State | Meaning | Exit |
 | --- | --- | --- |
-| `AWAITING_READY` (initiator only) | pairwise queue not yet activated | ready confirmation processed → `ACTIVE` |
-| `ACTIVE` | bounded state machine operating | `DESYNCHRONIZED` via §11 triggers, or application abandonment |
-| `DESYNCHRONIZED` | terminal; ratchet secrets erased; counters, session id, reason and events retained for observability | none; a new agreement (fresh handshake) is required |
+| `AWAITING_READY` (initiator only) | pairwise queue not yet activated | ready confirmation processed → `ACTIVE`; §11 triggers on a forged pre-ready message, or `abandon()` (§11 D3), → `DESYNCHRONIZED` |
+| `ACTIVE` | bounded state machine operating | `DESYNCHRONIZED` via §11 triggers, or the public `abandon()` operation (§11 D3) |
+| `DESYNCHRONIZED` | terminal; ratchet secrets erased; counters, session id, reason and the bounded event log retained for observability | none; a new agreement (fresh handshake) is required |
 
 ### 4.2 State variables added to `Session` (all in-memory, POC has no persistence)
 
@@ -216,14 +239,31 @@ confirmed this outcome for the workstream (§15, §19 Q1–Q2).
 | `pending` | envelopes for counters above the receive head, keyed by counter | `MAX_PENDING` entries (§7) |
 | `seen_digests` | bounded FIFO cache of processed blob digests | `MAX_REPLAY` entries (§8) |
 | `generation` (`G`) | number of processed incoming DH-carrying messages / current chain generation index | unbounded counter (small integer) |
+| `events` | bounded diagnostic event log: fixed-vocabulary event kind, counter, at most one bounded payload per record | `MAX_EVENTS = 256` records, newest retained (§10) |
 | `desynchronized`, `desync_reason` | terminal flag and cause | — |
+
+**Diagnostic event log.** `events` is a ring buffer of at most
+`MAX_EVENTS = 256` records, retaining the newest ones: appending to a full
+log evicts the oldest record (orchestrator decision, PR #19 review). Each
+record is fixed-shape — an event kind from a fixed vocabulary, the counter,
+and at most one bounded payload such as a reason code or a dropped counter —
+so a record costs at most 64 bytes of stored material and the whole log at
+most 16 KiB (§10). Events are observability only: no protocol decision reads
+them, and under event flooding an attacker can churn the log and evict
+earlier records, so diagnostic retention is best-effort while log size never
+is (§14).
 
 `recv_n`, `recv_chain`, `need_dh_send`, `expect_dh_recv` (hint only),
 `own_dh_sk`, `peer_dh_pk`, and the KEM secret-key references keep their current
-meaning. `send()` is unchanged, byte for byte. The purity bound's `S` (§3.3) is
-not a new variable: it is the existing send counter `Session.send_n`, which
-already counts every ratchet message this session has sent. No `own_sends`
-field is added and `send()` is not modified (orchestrator decision, issue #18).
+meaning. The purity bound's `S` (§3.3) is not a new variable: it is the
+existing send counter `Session.send_n`, which already counts every ratchet
+message this session has sent. No `own_sends` field is added (orchestrator
+decision, issue #18). The orchestrator review of PR #19 approves one narrow
+exception to the previous unchanged-`send()` constraint: `send()` gains only
+a terminal-state entry guard (§11). On a `DESYNCHRONIZED` session it raises
+`DesynchronizationError` before any work; on an active session its derivation,
+serialization, relay output, counters, events, and wire bytes are unchanged,
+and every positive vector expectation stays byte-identical.
 
 ## 5. Receive pipeline
 
@@ -233,12 +273,21 @@ For each arriving envelope, in order:
    `ReplayError`. No state change.
 2. **Structural validation.** Envelope decodes as protocol CBOR; `v == 1`;
    `kind == "msg"`; `sid` matches; `n` is an integer with `1 <= n <= 2^64 - 1`;
-   `ct_s` / `ct_m` presence matches the PQ schedule for `n`. Failures raise
-   `ProtocolError` or `ProfileError` with no state change. DH presence is not
-   validated here (§3.3.1).
+   `ct_s` / `ct_m` presence matches the PQ schedule for `n`. Field sizes are
+   pinned at admission so that every later store bound is derivable: a
+   present `dh` is 32 bytes (X25519), a present `ct_s` is 1039 bytes
+   (sntrup761), a present `ct_m` is 194 bytes
+   (Classic-McEliece-6960119), and the ciphertext is exactly
+   `28 + k * BLOCK` bytes (12-byte nonce, `k` padding blocks, 16-byte tag)
+   with `1 <= k <= 17` — `17 = ceil((4 + 244 + MAX_TEXT) / BLOCK)` is the
+   largest honest padding multiple (§7.1), 244 bytes being the fixed body
+   CBOR overhead. Oversized or misaligned inputs fail here like any other
+   structural failure. Failures raise `ProtocolError` or `ProfileError` with
+   no state change. DH presence is not validated here (§3.3.1).
 3. **Counter classification.** Apply the decision table below.
 4. **Commit or rollback.** Only successful authentication commits state (§9);
-   after any successful commit, run the drain procedure (§7.2) and record the
+   the mutation taxonomy of §9.1 classifies exactly which paths mutate what.
+   After any successful commit, run the drain procedure (§7.2) and record the
    blob digest in `seen_digests`.
 
 ### 5.1 Per-message decision table
@@ -260,7 +309,9 @@ receives a message that the canonical rule has already declared
 desynchronizing. Rows 5, 7, and 8 never derive anything; rows 3 and 6 derive
 and let the AEAD tag decide. Row 8 never silently loses the candidate: the
 envelope is retained in the pending store and reaches its drain turn once the
-hole is filled (§6, §7.2).
+hole is filled (§6, §7.2). The state-change column describes successful
+commits only; the full mutation rules, including the bounded mutations of
+rows 5, 7, and 8 and the terminal transition of row 4, are §9.1.
 
 ## 6. Skipped-key store
 
@@ -283,36 +334,55 @@ hole is filled (§6, §7.2).
   forged filler must not destroy recovery material for the real message).
 - **Capacity.** A staged attempt whose commit would exceed `MAX_SKIP` stored
   keys for the current generation is not committed: all staged material is
-  discarded and no session state mutates (§9). The candidate is not silently
-  lost (orchestrator decision, issue #18; §19 Q3): row 8 stores it in the
-  pending store under the §7.1 policy — including `PendingOverflowError` on a
-  direct call if that store is itself full — and an explicit
-  skipped-key-capacity session event records the deferral. The retained entry
-  needs no staging when its turn comes: as in-order commits fill the hole
-  (row 3), the deferred counter eventually becomes `recv_n + 1` and drains as
-  an ordinary in-order entry (§7.2). Deferral is never a desynchronization
-  trigger.
+  discarded and no ratchet state mutates — the chain, counters, generation,
+  skipped-key store, and digest cache are untouched (§9.1); the only mutations
+  are the §7.1 pending admission and the skipped-key-capacity event. The
+  candidate is not silently lost (orchestrator decision, issue #18; §19 Q3):
+  row 8 stores it in the pending store under the §7.1 policy — including
+  `PendingOverflowError` on a direct call if that store is itself full — and
+  an explicit skipped-key-capacity session event records the deferral. The
+  retained entry needs no staging when its turn comes: as in-order commits
+  fill the hole (row 3), the deferred counter eventually becomes `recv_n + 1`
+  and drains as an ordinary in-order entry (§7.2). Deferral is never a
+  desynchronization trigger.
 
 ## 7. Pending store
 
 ### 7.1 Storage policy
 
-- **Keying.** One entry per counter: `(header, ciphertext)` of the envelope.
-  Entries are unauthenticated by definition (they could not be derived when
-  they arrived). An attacker who copies a session id can fill the store with
-  forged entries; the bound below is the whole exposure.
-- **Capacity.** `MAX_PENDING = 64` entries. At a worst case of roughly 10 KiB
-  per padded envelope this is below 1 MiB. The value covers realistic relay
-  reordering bursts and remains small enough to exercise exhaustively in tests.
+- **Keying.** One entry per counter: the envelope's decoded `(header,
+  ciphertext)`. The header is kept exactly as structurally validated — its
+  `v`, `kind`, `sid`, `n` and the optional `dh`, `ct_s`, `ct_m` hex strings are
+  stored as decoded, never re-encoded — and the ciphertext is stored as raw
+  bytes (nonce, AEAD ciphertext, tag). Entries are unauthenticated by
+  definition (they could not be derived when they arrived). An attacker who
+  copies a session id can fill the store with forged entries; the bound below
+  is the whole exposure.
+- **Capacity.** `MAX_PENDING = 64` entries. The per-entry bound is derived,
+  not guessed, from the structural admissibility of §5 and the profile: the
+  ciphertext is at most `12 + 17 * BLOCK + 16 = 69,660` bytes (`k = 17`, the
+  largest honest padding multiple, `ceil((4 + 244 + MAX_TEXT) / BLOCK)`),
+  and the decoded header adds at most 2,562 hex characters of material
+  (sid 16 B, `dh` 32 B, `ct_s` 1039 B, `ct_m` 194 B) plus fixed small
+  fields. Each stored entry is therefore below 72 KiB, including interpreter
+  object overhead, and a full store is below 4.5 MiB at POC parameters. The
+  earlier figures of roughly 10 KiB per padded envelope and less than 1 MiB
+  per store were incorrect: they ignored `MAX_TEXT = 64 KiB` texts. The value
+  64 still covers realistic relay reordering bursts and remains small enough
+  to exercise exhaustively in tests. The largest admissible pending entry and
+  this accounting are pinned by an implementation test (§16 item 7).
 - **Overflow.** When the store is full, a new pending candidate is dropped
   (first-come-first-served; older entries have smaller counters and better
   drain prospects). The drop is recorded as a session event with the counter;
-  `poll()` continues with the rest of the batch (§12), while a direct
-  `receive_blob()` call raises `PendingOverflowError` so the explicit API never
-  hides the loss. Desynchronization is not forced by overflow.
-- **Deduplication.** A second copy of a counter already pending is discarded
-  silently (with an event); it completes nothing and aborting the batch over it
-  would be destructive.
+  the candidate is not inserted and nothing else mutates (§9.1). `poll()`
+  continues with the rest of the batch (§12), while a direct `receive_blob()`
+  call raises `PendingOverflowError` so the explicit API never hides the loss
+  — the event is recorded on both paths. Desynchronization is not forced by
+  overflow.
+- **Deduplication.** A second copy of a counter already pending is discarded:
+  the retained entry is untouched, a duplicate-discard event records the
+  counter, and nothing else mutates (§9.1). A duplicate completes nothing and
+  aborting the batch over it would be destructive.
 - **Nothing derived.** No KEM operation, no chain step, no key generation ever
   touches a pending envelope before its drain turn.
 
@@ -324,28 +394,34 @@ After every successful commit (rows 1, 3, 6), the session drains in two passes:
 `recv_n + 1`, process that entry exactly like an in-order arrival (row 3):
 reproduce its chain step from its own header, AEAD-open, and on success commit,
 deliver the text, and continue. On AEAD or structural failure, drop the entry
-and stop the drain. The chain is never advanced past a failed entry: advancing
-on an unauthenticated envelope — even a symmetric one — would let a forged
-pending entry move the chain out of sync with the sender, since the receiver
-cannot prove the counter was actually sent. The stop is not a wedge: the real
-counter, if the sender ever sends or redelivers it, arrives through row 3, and
-later counters can still bridge the hole through row 6, which stages a skipped
-key for the failed counter; the dropped entry is then re-decrypted through the
-sweep below if it is redelivered, or through row 1 if it arrives as a fresh
+(recorded as a drain-drop event) and stop the drain. The chain is never advanced
+past a failed entry: advancing on an unauthenticated envelope — even a
+symmetric one — would let a forged pending entry move the chain out of sync
+with the sender, since the receiver cannot prove the counter was actually
+sent. A drain failure is never a rollback of the already-committed direct
+message (§9.1): the commit has authenticated, and the drain only removes or
+advances store entries. The stop is not a wedge: the real counter, if the
+sender ever sends or redelivers it, arrives through row 3, and later counters
+can still bridge the hole through row 6, which stages a skipped key for the
+failed counter; the dropped entry is then re-decrypted through the sweep
+below if it is redelivered, or through row 1 if it arrives as a fresh
 envelope.
 
 **Pass 2 — sweep.** Every pending entry whose counter is now `<= recv_n` is
 reconciled: if a live skipped key exists for its counter (created by a row-6
 commit that jumped the chain past it), the entry is decrypted with that key
 exactly as in row 1 and delivered; if no live key exists (for example after a
-generation rollover dropped its store), the entry is dropped as expired. AEAD
-failure in the sweep drops the entry and keeps the key, as in row 1.
+generation rollover dropped its store), the entry is dropped as expired
+(recorded as a drain-drop event). AEAD failure in the sweep drops the entry
+and keeps the key, as in row 1.
 
 The drain always processes counters in increasing order and stops at the first
 missing or failed counter, so each entry is attempted at most once per commit
 and the per-commit cost is bounded by the number of drained entries plus at
-most one KEM decapsulation per PQ-schedule entry. No path in the drain ever
-advances the chain without a successful AEAD open (§9).
+most two KEM decapsulations per PQ-schedule entry (one sntrup761 at a counter
+divisible by `EPOCH`, one McEliece additionally at a counter divisible by
+`EPOCH*M`). No path in the drain ever advances the chain without a successful
+AEAD open (§9).
 
 ### 7.3 Aggregate drain cost
 
@@ -363,17 +439,30 @@ The per-message budget in §10 does not by itself bound one commit or one
   by `EPOCH*M`. Among any 64 consecutive counters at most 22 are divisible by
   3 and at most 11 by 6, so an entirely honest backlog of 64 consecutive real
   entries costs at most 22 sntrup761 plus 11 McEliece decapsulations for the
-  whole drain. An attacker gains no amplification: a forged entry is attempted
-  once, pays at most one sntrup761 plus one McEliece decapsulation before its
-  AEAD failure stops the drain, and is then gone; sustaining that cost costs
-  the attacker one re-posted forged envelope per drain trigger. Pass-2 sweep
-  entries decrypt with stored keys and perform no KEM operation at all.
+  whole drain. These figures cover the drain alone: the committing direct
+  message may additionally decapsulate its own PQ inputs, at most one
+  sntrup761 and one McEliece, so one full commit at POC parameters performs at
+  most 23 sntrup761 and 12 McEliece decapsulations. An attacker gains no
+  amplification: a forged entry is attempted once, pays at most one sntrup761
+  plus one McEliece decapsulation before its AEAD failure stops the drain,
+  and is then gone; sustaining that cost costs the attacker one re-posted
+  forged envelope per drain trigger. Pass-2 sweep entries decrypt with
+  stored keys and perform no KEM operation at all.
 - **One `poll()` batch.** With `B` blobs in the fetched batch, the aggregate
   is at most `B` direct derivations plus at most `MAX_PENDING + B` drain
   attempts (the store holds at most 64 entries at any time, and every
-  admitted entry is attempted at most once ever), hence at most
-  `2 * (B + 64)` KEM decapsulations and `O(B + 64)` bounded hash work in the
-  worst case, with at most `B + 64` texts returned. Drains only remove store
+  admitted entry is attempted at most once ever). Each direct derivation
+  performs at most two KEM decapsulations for its own header inputs, and each
+  drain attempt processes like row 3 and performs at most two more, so the
+  conservative decapsulation bound is `2B + 2(B + 64) = 4B + 128` at
+  `MAX_PENDING = 64`. The hash-work factor is explicit: a row-6 direct
+  derivation stages at most `MAX_SKIP` skipped keys and derives its own step,
+  at most `MAX_SKIP + 1` symmetric chain steps (two H256 invocations each;
+  §10), so the batch costs at most `B * (MAX_SKIP + 1)` chain steps for the
+  direct derivations plus at most one chain step per drain attempt
+  (`B + 64`). At most `B + 64` texts are returned: each blob either delivers
+  one direct text or admits one pending entry, never both, so direct texts
+  plus drain deliveries stay within `B + 64`. Drains only remove store
   entries, so every structure stays within its §10 bound throughout; no
   aggregate path adds memory.
 
@@ -396,25 +485,46 @@ typical poll batches. The ready-confirmation path remains state-guarded
 
 ## 9. Atomicity: stage, authenticate, commit
 
-Failed authentication or validation must leave the session unchanged. The
-implementation must not commit intermediate state before the AEAD tag verifies
-the message that drove the derivation:
+Failed authentication or validation of the triggering message must leave the
+session unchanged. The implementation must not commit intermediate state before
+the AEAD tag verifies the message that drove the derivation:
 
 - All keys, chain positions, generation indices, and digest records produced
   while servicing one message are computed into a staging area.
 - Only after the message's own AEAD open succeeds are staging contents applied:
   staged skipped keys inserted, chain and counters advanced, generation rolled
   over if applicable, digest recorded, and the drain executed.
-- On any failure, staging is discarded and every observable field (chains,
-  counters, flags, store sizes, digest-cache length) must be byte-identical to
-  the pre-call snapshot. The existing `_snapshot` test pattern asserts this.
-  The bounded `seen_digests` cache (§8) replaces the current unbounded
-  `seen_blobs` set; entries are inserted only at commit time.
+- On any failure of the triggering message's own derivation, staging is
+  discarded and every observable field (chains, counters, flags, store sizes,
+  digest-cache length) must be byte-identical to the pre-call snapshot. The
+  existing `_snapshot` test pattern asserts this. The bounded `seen_digests`
+  cache (§8) replaces the current unbounded `seen_blobs` set; entries are
+  inserted only at commit time.
 
 This deliberately improves on the reference Double Ratchet behavior, where
 skipped keys are cached before the skipping message authenticates; here an
 unauthenticated message can never leave keys or chain movement behind, which is
 what makes the bounds in §10 attacker-proof.
+
+### 9.1 Mutation and snapshot taxonomy
+
+"No state change on failure" is not a blanket claim about every path: pending
+admissions, deduplication, overflow drops, and the terminal transitions are
+intentional, bounded mutations, and a drain failure after a successful direct
+commit never rolls that commit back. Every path of §5–§7 and §11 falls into
+exactly one class:
+
+| Class | Paths | State effect |
+| --- | --- | --- |
+| (a) No mutation | digest replay (step 1); structural or profile failure (step 2); row 2; ready envelope passed to `receive_blob()`; direct AEAD failure (staging discarded); terminal-state guards on an already-`DESYNCHRONIZED` session | the session — chains, counters, flags, stores, digest cache, and event log — is byte-identical to the pre-call snapshot |
+| (b) Intentional terminal transition | D1 (row 4); D3 `abandon()` (§11) | secrets erased, stores dropped, terminal fields and a desynchronization event set, observability fields retained (§13); D1 also raises `DesynchronizationError` — an error and a mutation together, by design |
+| (c) Bounded admission mutations, no error | rows 5 and 7 (pending entry plus admission event); row 8 (pending entry, skipped-key-capacity event; staged derivation discarded); deduplication (duplicate-discard event, retained entry untouched) | only the pending entry and its event; every other field — including ratchet state and the digest cache — is byte-identical to the pre-call snapshot |
+| (d) Bounded mutation plus error | pending store full at a direct admission | the overflow event is recorded, the candidate is not inserted, nothing else mutates, and `PendingOverflowError` is raised (§7.1) |
+| (e) Drain failure after a successful direct commit | pass-1 AEAD or structural failure on a pending entry; sweep expiry; sweep AEAD failure (§7.2) | the direct commit persists exactly as committed — chain, counters, digest, delivered text — and the failing entry is dropped with its event; no rollback ever applies, and the failure never raises out of `receive_blob()` (§12) |
+
+The snapshot-identity assertion applies to classes (a) and, except for the
+pending entry and its event, to (c); classes (b), (d), and (e) have their own
+exact assertions in the test plan (§16 item 8).
 
 ## 10. Resource bounds
 
@@ -423,18 +533,20 @@ what makes the bounds in §10 attacker-proof.
 | Structure | Bound | Justification |
 | --- | --- | --- |
 | Skipped message keys | `MAX_SKIP = 1000` per chain generation, at most two live generations → `<= 2000` keys (~96 KiB) | canonical §8 value adopted unchanged; two generations match the canonical "per chain" retention (Signal-equivalent); accumulated-overflow reading confirmed by the orchestrator: explicit deferral, never a silent loss (§6, §19 Q3) |
-| Pending envelopes | `MAX_PENDING = 64` (~<1 MiB) | reordering bursts are shallow in a per-direction FIFO relay model; large enough for tests to exercise policy boundaries; overflow drops rather than desynchronizes (§7.1) |
+| Pending envelopes | `MAX_PENDING = 64` entries (< 4.5 MiB) | per-entry bound derived from `MAX_TEXT`, `BLOCK`, encoding overhead, and the pinned header inputs — under 72 KiB per entry (§7.1); reordering bursts are shallow in a per-direction FIFO relay model; large enough for tests to exercise policy boundaries; overflow drops rather than desynchronizes (§7.1) |
 | Replay digest cache | `MAX_REPLAY = 128` (4 KiB) | advisory fast path only (§8); correctness independent of the window |
-| Per-message CPU | at most `MAX_SKIP` symmetric steps (two H256 each, sub-millisecond total) plus at most one sntrup761 and one McEliece decapsulation for the message's own PQ step | gap check (row 4) precedes derivation; skipped counters are symmetric-only by construction; the decapsulation cost is inherited unchanged from the current in-order design (an attacker could already force it today) |
-| Pending store stuffing | bounded by `MAX_PENDING` entries | forged entries occupy bounded memory and are dropped at overflow; the relay can flood queues anyway, so this adds no new denial surface |
-| One commit's drain | at most `MAX_PENDING` entries attempted; at most 22 sntrup761 plus 11 McEliece decapsulations at POC parameters for an honest full store | every attempted entry leaves the store; a forged entry pays its KEM cost once and stops the drain (§7.3) |
-| One `poll()` batch (`B` blobs) | at most `2 * (B + 64)` KEM decapsulations, `O(B + 64)` hash work, `B + 64` returned texts | drains remove store entries only; no store grows mid-drain (§7.3) |
+| Diagnostic event log | `MAX_EVENTS = 256` records (16 KiB) | ring buffer retaining the newest records; fixed-shape records — kind, counter, at most one bounded payload (§4.2); observability only, never a protocol input |
+| Per-message CPU | at most `MAX_SKIP + 1` symmetric chain steps — the staged gap plus the trigger's own step, two H256 each, sub-millisecond total — plus at most one sntrup761 and one McEliece decapsulation for the message's own PQ step | gap check (row 4) precedes derivation, capping the gap at `MAX_SKIP`; skipped counters are symmetric-only by construction; the decapsulation cost is inherited unchanged from the current in-order design (an attacker could already force it today) |
+| Pending store stuffing | bounded by `MAX_PENDING` entries, each within the §7.1 per-entry bound | forged entries occupy bounded memory — structural size pins (§5) reject oversized ciphertexts and header inputs at admission — and are dropped at overflow; the relay can flood queues anyway, so this adds no new denial surface |
+| One commit's drain | at most `MAX_PENDING` entries attempted; at most 22 + 1 sntrup761 and 11 + 1 McEliece decapsulations at POC parameters for one full commit | 22 sntrup761 / 11 McEliece bound the drain alone; the committing direct message may add its own PQ step (§7.3); every attempted entry leaves the store; a forged entry pays its KEM cost once and stops the drain (§7.3) |
+| One `poll()` batch (`B` blobs) | at most `4B + 128` KEM decapsulations; at most `B * (MAX_SKIP + 1) + (B + 64)` symmetric chain steps (two H256 each); `B + 64` returned texts | two decapsulations per direct derivation and per drain attempt, `B + 64` drain attempts at most (§7.3); drains remove store entries only; no store grows mid-drain (§7.3) |
 | Total session memory | O(1) with respect to traffic volume: stores above plus fixed chain/counter state | no structure grows with session lifetime |
 
 Malicious large counters are rejected by row 4 (desynchronization) after O(1)
 arithmetic, before any iteration. Repeated forged derivations cost at most
-`MAX_SKIP` hash operations each and can never commit state (§9). The aggregate
-per-commit and per-poll costs are budgeted in §7.3.
+`MAX_SKIP + 1` chain steps each (two H256 invocations per step) and can never
+commit state (§9). The aggregate per-commit and per-poll costs are budgeted in
+§7.3.
 
 ## 11. Desynchronization
 
@@ -453,15 +565,37 @@ Triggers:
   (issue #18; §19 Q3): the candidate is explicitly deferred to the pending
   store with an event, staged state is discarded, nothing is silently lost,
   and this is not a desynchronization trigger (§6).
-- **D3 — application abandonment.** An explicit terminal operation for the
-  application layer (for example after user action or an idle timeout on stuck
-  pending entries). Same cleanup as D1.
+- **D3 — application abandonment.** The public, idempotent
+  `Session.abandon()` operation is the explicit terminal transition for the
+  application layer (for example after user action or an idle timeout on
+  stuck pending entries). It performs no relay I/O — it neither fetches nor
+  posts anything — and is callable in any non-terminal state: `ACTIVE`, or
+  `AWAITING_READY` before the ready confirmation arrives, where the §13
+  cleanup also clears `ready_key` if still set. It applies exactly the D1
+  cleanup (§13), sets the terminal state with reason `abandoned`, records a
+  desynchronization event, and returns normally. `abandon()` is idempotent:
+  on an already-`DESYNCHRONIZED` session it is a no-op that neither repeats
+  the cleanup nor raises.
 
-Semantics: `DESYNCHRONIZED` is terminal. Further `receive_blob` / `poll` calls
-raise `DesynchronizationError` immediately. All ratchet secrets and stores are
-erased (§13); the session id, final counters, reason, and event log are retained
-for observability. Continued conversation requires a new agreement — a fresh
-handshake through the prekey directory, per the canonical protocol.
+Semantics: `DESYNCHRONIZED` is terminal. Further `receive_blob()` and
+`poll()` calls raise `DesynchronizationError` immediately, and `poll()` performs
+this check before it consumes anything from the relay: a terminal session
+fetches no blobs, so a call that cannot deliver anything never destroys relay
+state. `send()` raises `DesynchronizationError` through its terminal-state entry
+guard (§4.2). The orchestrator review of PR #19 approves this guard as the
+single narrow exception to the previous unchanged-`send()` constraint, and it
+is the only `send()` change: on an active session its derivation,
+serialization, relay output, counters, events, and wire bytes are unchanged,
+and every positive vector expectation stays byte-identical (§16 item 1). All
+ratchet secrets and stores are erased (§13); the session id, final counters,
+reason, and the bounded event log (§4.2) are retained for observability.
+Continued conversation requires a new agreement — a fresh handshake through
+the prekey directory, per the canonical protocol.
+
+D1 and D3 are intentional terminal transitions, not failed operations: the
+snapshot rules of §9.1 treat them as their own class (b). The retained event
+log is bounded by `MAX_EVENTS = 256` regardless of how many events the
+terminal path or a preceding flood produced (§4.2).
 
 Permanent loss resolves through these rules without a clock: if a DH/PQ-carrying
 message is lost and the peer keeps sending, D1 eventually fires; if the peer
@@ -478,7 +612,8 @@ The API stays text-only, but its cardinality changes with the state machine
   - **zero texts** — a pending admission: row 5 (PQ-blocked), row 7
     (DH-ambiguous), row 8 (capacity-deferred), or a duplicate of an
     already-pending counter discarded by deduplication (§7.1). Nothing was
-    derived and nothing was delivered.
+    derived and nothing was delivered; a bounded event records the
+    admission, deferral, or duplicate (§4.2).
   - **one text** — an ordinary delivery: row 3 (in-order), row 1 (late message
     with a stored skipped key), or a row 6 derivation whose drain delivered
     nothing further.
@@ -498,20 +633,28 @@ Return and error cases of a direct `receive_blob()` call:
 
 | Case | Result |
 | --- | --- |
-| rows 5, 7, 8; duplicate of a pending counter | `[]`; session event where applicable; state unchanged beyond the pending entry |
+| rows 5, 7, 8; duplicate of a pending counter | `[]`; a bounded event records the admission, deferral, or duplicate; state otherwise unchanged beyond the pending entry (§9.1 class (c)) |
 | rows 1, 3, 6 with an empty drain | `[text]` |
 | rows 1, 3, 6 with drain deliveries | `[text, ...drain texts in counter order]` |
-| digest already seen | `ReplayError`; no state change |
-| structural or profile failure; row 2; ready envelope | `ProtocolError` / `ProfileError`; no state change |
-| AEAD failure | `AuthenticationError`; staged state discarded (§9) |
-| excessive gap (row 4) or already-desynchronized session | `DesynchronizationError` (§11) |
-| pending store full at admission | `PendingOverflowError` (§7.1) |
+| digest already seen | `ReplayError`; no state change (§9.1 class (a)) |
+| structural or profile failure; row 2; ready envelope | `ProtocolError` / `ProfileError`; no state change (§9.1 class (a)) |
+| AEAD failure | `AuthenticationError`; staged state discarded (§9, §9.1 class (a)) |
+| excessive gap (row 4) | `DesynchronizationError`; intentional terminal transition, not a no-state-change failure (§9.1 class (b), §11) |
+| already-desynchronized session | `DesynchronizationError`; no state change (§9.1 class (a), §11) |
+| pending store full at admission | `PendingOverflowError`; event recorded, candidate not inserted, nothing else mutates (§7.1, §9.1 class (d)) |
 
 Drain cases never raise out of `receive_blob()`: a pending entry that fails
 structurally or at its AEAD open is dropped with an event and stops pass 1; a
 sweep entry with no live key is dropped as expired; AEAD failure in the sweep
-drops the entry and keeps the key (§7.2). The texts of drained entries are
-appended to the direct call's result.
+drops the entry and keeps the key (§7.2). These are §9.1 class (e) paths: the
+already-committed direct message is never rolled back. The texts of drained
+entries are appended to the direct call's result.
+
+Terminal-state API behavior (§11): after D1 or D3, `receive_blob()`, `poll()`,
+and `send()` raise `DesynchronizationError` with no state change and no relay
+I/O — `poll()` checks before it fetches anything, and `send()` through its
+entry guard before any derivation. `abandon()` itself never raises and never
+touches the relay; on a terminal session it is a silent no-op.
 
 Batch semantics of `poll()` keep the existing fail-fast contract: structural,
 authentication, replay, and desynchronization errors abort the batch and
@@ -532,7 +675,7 @@ On entering `DESYNCHRONIZED` (D1/D3) the session must:
 - clear both skipped-key generations and all staged material;
 - drop the entire pending store;
 - keep `sid`, `recv_n`, `send_n`, `generation`, the desync reason,
-  and the event log.
+  and the bounded event log (`MAX_EVENTS = 256`, §4.2).
 
 Client-owned bundle secrets (`own_sntrup_sk`, `own_mceliece_sk`) are shared
 across sessions and belong to the `Client`; the session must drop its
@@ -550,11 +693,18 @@ this POC runtime.
   work and is dropped.
 - **Key planting.** Impossible: skipped keys only enter the store together
   with a successfully authenticated message (§6, §9).
-- **Memory.** All attacker-influenced structures are capped (§10).
-- **CPU.** Row 4 caps derivation work per message at `MAX_SKIP` symmetric
-  steps; the per-message KEM decapsulation cost existed before this change and
-  is not amplifiable by the new paths (skipped counters are symmetric-only; a
-  message's own PQ step is at most one sntrup plus one McEliece decapsulation).
+- **Memory.** Every attacker-influenced structure is capped (§10): the pending
+  store (§7.1, under 4.5 MiB), the skipped-key store (§6), the replay digest cache
+  (§8), and the diagnostic event log (§4.2, `MAX_EVENTS = 256`). Event-log
+  *content* is attacker-churnable — forged blobs generate admission, drop, and
+  desynchronization events that evict older records from the ring — so
+  diagnostic retention under flooding is best-effort; event-log *size* never
+  is.
+- **CPU.** Row 4 caps derivation work per message at `MAX_SKIP + 1` symmetric
+  chain steps (§10); the per-message KEM decapsulation cost existed before this
+  change and is not amplifiable by the new paths (skipped counters are
+  symmetric-only; a message's own PQ step is at most one sntrup plus one
+  McEliece decapsulation).
 - **Session-killing griefing.** Forged huge counters desynchronize a session
   (D1) without knowing any key. Required attacker capabilities: the victim's
   session id, which travels in the clear in every message header on the relay,
@@ -620,8 +770,11 @@ New unit coverage (production semantics, deterministic hooks where randomness
 must be pinned):
 
 1. **Unchanged ordered delivery.** The existing end-to-end and vector consumers
-   must keep passing unmodified; in-order derivation paths and all published
-   positive expectations round-trip byte-identically.
+   must keep passing with unchanged valid behavior and expectations; the
+   consumers themselves are adapted in the same PR — to the list-returning
+   `receive_blob()` API (§12) and the `ratchet-v2.json` migration (§17) — while
+   in-order derivation paths and all published positive expectations
+   round-trip byte-identically, send-path wire bytes included.
 2. **One and multiple derivable gaps.** Monologue scenarios: deliver
    `n+2` while expecting `n+1` (single pure gap); deliver a boundary-carrying
    `n'` over a two-counter pure gap at `G >= S + 1`; assert skipped-key
@@ -640,7 +793,14 @@ must be pinned):
    with `gap > MAX_SKIP` (no new recorded KEM material needed — the trigger is
    pre-authentication): assert the terminal state, the erased secrets, the
    retained observability fields, and that further receives raise
-   `DesynchronizationError`.
+   `DesynchronizationError`. Also cover D3 and the post-terminal API (§11):
+   `abandon()` transitions with no relay I/O and is idempotent (a second call
+   on the terminal session is a silent no-op that does not repeat the
+   cleanup); after D1 and after D3, `receive_blob()`, `poll()`, and `send()`
+   raise `DesynchronizationError`, with `poll()` asserted to check before
+   relay consumption (no fetch occurs) and `send()` asserted to raise before
+   any derivation or counter movement while its active-session behavior,
+   wire bytes included, stays byte-identical.
 6. **Replay after out-of-order acceptance.** After a row-6 acceptance,
    redeliver the accepted envelope (digest replay) and, after the skipped
    counter's late arrival and key use, redeliver that one too; assert
@@ -655,13 +815,28 @@ must be pinned):
    the pending entry, the discarded staging, the otherwise-unchanged session
    state, and the eventual in-order recovery when the hole is filled;
    `MAX_PENDING` overflow drop-and-continue in `poll()` and raise in
-   `receive_blob()`; `MAX_REPLAY` eviction falling back to counter-based
-   rejection. If the implementation is ever rebased on canonical `EPOCH = 50`,
+   `receive_blob()`; the largest admissible pending entry — a `MAX_TEXT`
+   message at `k = 17` padding blocks carrying `dh`, `ct_s`, and `ct_m`,
+   admitted through row 5 or 7 — asserting the per-entry accounting
+   (72 KiB) and the full-store accounting (4.5 MiB at 64 entries) of
+   §7.1, plus the structural rejection of `k = 18`, misaligned ciphertext
+   lengths, and oversized header inputs (§5); `MAX_REPLAY` eviction falling
+   back to counter-based rejection; `MAX_EVENTS` ring eviction retaining
+   the newest 256 records under a synthetic event flood. If the
+   implementation is ever rebased on canonical `EPOCH = 50`,
    a full-width staged derivation at `MAX_SKIP` becomes representable and must
    be added with deterministic hooks.
-8. **State-unchanged assertions.** Snapshot comparisons around every rejection
-   and authentication failure, including a forged out-of-order header that
-   fails AEAD after full staging.
+8. **State-unchanged assertions.** Snapshot comparisons organized by the §9.1
+   taxonomy: byte-identical snapshots (event log included) around every
+   class-(a) rejection and authentication failure, including a forged
+   out-of-order header that fails AEAD after full staging; exact
+   bounded-mutation assertions for class (c) admissions, row-8 deferrals, and
+   deduplication (the pending entry and its event, everything else
+   unchanged); class-(d) overflow (event recorded, candidate not inserted,
+   nothing else mutated); class-(b) terminal transitions asserted by their
+   own field lists (D1, D3); and class-(e) drain failures after a successful
+   direct commit, asserting the committed prefix, the dropped entry, its
+   event, and no rollback.
 9. **Malicious counters and exhaustion.** `n = 2^64 - 1`, `n = 0`, non-integer
    `n`, repeated forged maximum-gap messages: O(1) rejection or the single D1
    transition, no store growth.
@@ -681,10 +856,12 @@ must be pinned):
     AEAD over a byte-identical state snapshot. These cases pin that the
     predicate errs only toward delay, never toward a wrong derivation.
 12. **Aggregate drain cost.** With the deterministic hooks instrumented to
-    count KEM decapsulations, drive a worst-case drain (a full pending store of
-    consecutive counters released by one commit) and a multi-commit `poll()`
-    batch, and assert the §7.3 budget: entries attempted, decapsulations
-    performed, texts returned, and no store exceeding its §10 bound mid-drain.
+    count KEM decapsulations and chain steps, drive a worst-case drain (a full
+    pending store of consecutive counters released by one commit) and a
+    multi-commit `poll()` batch, and assert the §7.3 budget: entries
+    attempted, decapsulations performed (at most `4B + 128` per `poll()`),
+    symmetric chain steps staged (the `MAX_SKIP + 1` direct-derivation
+    factor), texts returned, and no store exceeding its §10 bound mid-drain.
 
 Timing-dependent cases (crossing sends, mid-leg DH steps) are covered by
 constructed header sequences, since the harness controls relay order; item 11
@@ -697,15 +874,35 @@ makes the adversarial subset explicit, as the orchestrator review requires.
   with its status (`active` or `archived`), the SHA-256 digest of the file's
   bytes, and, for archived manifests, the successor and reason. JSON is
   already the sanctioned administrative format for vector interchange; the
-  registry contains no protocol object. A registry consumer in the
-  implementation PR's tests verifies three rules: every JSON manifest file in
-  the directory is registered; every archived manifest matches its recorded
-  SHA-256 digest byte for byte, so any edit to a published expectation fails
-  CI; and exactly one ratchet manifest is `active`. The existing inventory
-  rule — a manifest without a registered consumer fails the suite — is
-  unchanged and now mirrored by the registry rule that a registered archived
-  manifest must keep its pinned bytes. No silent inventory skip is possible
-  from either side.
+  registry contains no protocol object.
+
+  The registry does not register itself: `manifest-registry.json` is
+  administrative state, the only JSON file in the directory that is not a
+  protocol manifest. The inventory is one executable equation, verified by a
+  registry consumer in the implementation PR's tests. With `D` the set of JSON
+  files in the directory, `P` the protocol manifests (`P` is `D` without
+  `manifest-registry.json`), `R` the set of manifests the registry lists, and
+  `A` and `C` the active and archived partition of `R`:
+
+  - `R = P` — every JSON file in the directory other than the registry itself
+    is registered, every registered manifest exists as a file, and the
+    registry contains no entry for itself;
+  - exactly one ratchet manifest is active: `ratchet-v2.json` after the
+    migration, so `ratchet-v1.json` is in `C`;
+  - every active manifest `m` retains at least one behavioral consumer in the
+    suite executing its cases (the existing inventory rule, unchanged: a
+    manifest without a registered consumer fails the suite);
+  - every archived manifest `m` matches its recorded SHA-256 digest byte for
+    byte, so any edit to a published expectation fails CI — archived manifests
+    retain this registry/hash-integrity consumer and no active behavioral
+    consumer;
+  - `manifest-registry.json` itself is consumed by the registry consumer and
+    by nothing else; it is not registered and its bytes are not digest-pinned
+    (statuses legitimately change at archival).
+
+  No silent inventory skip is possible from either side: an unregistered
+  manifest file fails `R = P`, a registered-but-deleted file fails it too, and
+  an edit to an archived manifest fails the digest check.
 - **`ratchet-v1.json` stays byte-frozen in the repository.** Published
   expectations are never edited in place; `ratchet-out-of-order-rejected`
   documents the superseded receiving behavior and remains historically true for
@@ -755,8 +952,10 @@ makes the adversarial subset explicit, as the orchestrator review requires.
 - The consumers (`test_ratchet_vectors.py`, `vector_support.py`) migrate to
   `ratchet-v2.json` in the implementation PR; `ERROR_TYPES` gains the new
   categories (for example `message-desynchronized`, `pending-store-overflow`).
-  Unknown-manifest-version and unknown-operation rules in the vector README
-  apply unchanged.
+  The migration modifies these consumers — adapting to the list-returning
+  receive API and the v2 manifest — while the valid behavior and expectations
+  they enforce stay unchanged (§16 item 1). Unknown-manifest-version and
+  unknown-operation rules in the vector README apply unchanged.
 - The vector README gains the registry section and a supersession note: v1
   remains published for historical interchange; its receive-behavior
   expectations describe the ordered-only POC and are superseded by v2 for the
@@ -768,15 +967,20 @@ makes the adversarial subset explicit, as the orchestrator review requires.
   classification, staging, drain, desynchronization, bounded digest cache,
   `DesynchronizationError(ProtocolError)`, `PendingOverflowError`);
   `receive_blob()` returns a sequence of texts and `poll()` flattens the
-  results (§12); the skipped-key-capacity deferral event (§6); `S` is
-  `send_n`, with no `own_sends` variable (§4.2); `send()` and all
-  wire/serialization code untouched; new session events for skipped-key
+  results (§12); the public, idempotent `abandon()` for D3 with the §13
+  cleanup and no relay I/O (§11); the post-terminal guards —
+  `receive_blob()` and `poll()` raise `DesynchronizationError` after D1/D3,
+  `poll()` checking before relay consumption, and `send()` gaining only the
+  terminal-state entry guard (§11, §12) — with all wire/serialization code
+  untouched; the skipped-key-capacity deferral event (§6); `S` is
+  `send_n`, with no `own_sends` variable (§4.2); the bounded event log with
+  `MAX_EVENTS = 256` and the new session events for skipped-key
   generation/use, pending store/drain/drop, capacity deferral, and
-  desynchronization. In-repo callers (`demo.py`, tests) adapt to the new
+  desynchronization (§4.2). In-repo callers (`demo.py`, tests) adapt to the new
   return cardinality in the same PR.
-- Tests: new unit module for §16, including the adversarial-interleaving and
-  aggregate-cost items; consumer migration per §17, including the
-  `manifest-registry.json` verification.
+- Tests: new unit module for §16, including the adversarial-interleaving,
+  terminal-state, and aggregate-cost items; consumer migration per §17,
+  including the `manifest-registry.json` inventory equation.
 - Vectors: `ratchet-v2.json` recording, `manifest-registry.json` with the
   archived v1 digest, and the README registry plus supersession notes.
 - Documentation: implementation PR references this design; release-readiness
