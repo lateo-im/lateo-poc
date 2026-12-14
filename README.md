@@ -6,7 +6,7 @@ Proof of concept sperimentale della catena end-to-end Lateo: due client, un rela
 
 **Non è software di produzione e non è stato sottoposto ad audit.** Serve a verificare che le scelte del profilo ROBUST possano funzionare insieme con primitive pubbliche e implementazioni esistenti.
 
-Per contribuire, leggere la [guida operativa](AGENTS.md) e la [roadmap](ROADMAP.md). La revisione delle PR e le decisioni sui follow-up di `poc-0.3.0` sono registrate nel [documento di release readiness](docs/poc-0.3.0-release-readiness.md).
+Per contribuire, leggere la [guida operativa](AGENTS.md) e la [roadmap](ROADMAP.md). Le revisioni delle PR e le decisioni sui follow-up sono registrate nei documenti di release readiness di [`poc-0.3.0`](docs/poc-0.3.0-release-readiness.md) e del [workstream sul ratchet](docs/ratchet-state-machine-release-readiness.md); per quest’ultimo è disponibile anche la [bozza delle note di rilascio](docs/ratchet-state-machine-release-notes.md).
 
 ## Cosa dimostra
 
@@ -24,6 +24,8 @@ Per contribuire, leggere la [guida operativa](AGENTS.md) e la [roadmap](ROADMAP.
 - messaggi con **ChaCha20-Poly1305**, padding a blocchi di 4096 byte e profilo/algoritmi dentro la busta cifrata;
 - DH ratchet al cambio di direzione e KDF chain a ogni messaggio;
 - refresh sntrup761 a ogni epoca e McEliece ogni `M` epoche;
+- ricezione fuori ordine con skipped keys limitate per generazione, pending store, replay cache e drain autenticato in due passaggi;
+- limiti espliciti per stato pendente, replay ed eventi diagnostici, validazione strutturale prima dell’ammissione e guardie terminali dopo desincronizzazione o abbandono;
 - nessuna firma sui messaggi.
 
 Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 6 e McEliece al messaggio 6 di ciascuna direzione. Sono parametri brevi scelti per il test, non quelli raccomandati dalla bozza di protocollo.
@@ -103,11 +105,11 @@ Eseguire i test:
 python3 -m unittest discover -s tests -v
 ```
 
-La suite di questa revisione comprende **38 test**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, vettori end-to-end dell'handshake e del ratchet bidirezionale pubblicati e consumati dai test, scambio bidirezionale, code pairwise, entrambi i refresh PQ e i rifiuti di replay e fuori ordine. L’esito canonico della validazione è quello della CI sul commit corrente.
+La suite di questa revisione comprende **82 test**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, vettori end-to-end pubblicati e consumati dai test, scambio bidirezionale, code pairwise, refresh PQ, consegna fuori ordine e drain, limiti di memoria e costo, replay, desincronizzazione, abbandono e registry dei manifest. L’esito canonico della validazione è quello della CI sul commit corrente.
 
 ## Vettori di test
 
-Manifest versionati e language-neutral sono pubblicati in [`test-vectors/robust/`](test-vectors/robust/README.md) in due famiglie: manifest fondazionali per i componenti deterministici (CBOR deterministico, H256, HKDF, combiner, impegni Merkle delle OPK, padding e AEAD) e manifest di protocollo per scenari end-to-end completi: handshake ROBUST (verifica di bundle e link, input e output DH e KEM, derivazione di transcript, root key, catene iniziali e session id, elaborazione di init e ready e rifiuti di fingerprint errata, downgrade, manomissione del ciphertext e riuso OPK) e ratchet bidirezionale ordinato da uno stato iniziale di sessione fissato (attivazione delle code pairwise, evoluzione delle catene in entrambe le direzioni, DH ratchet a ogni cambio di direzione, refresh sntrup761 ai messaggi 3 e 6 e refresh Classic McEliece al messaggio 6 di ciascuna direzione, oltre ai rifiuti di replay e fuori ordine). La suite Python consuma ogni voce, inclusi i casi negativi. JSON è limitato ai manifest dei vettori; gli oggetti di protocollo rappresentati in quei file sono comunque codificati in CBOR deterministico prima dell’uso crittografico.
+Manifest versionati e language-neutral sono pubblicati in [`test-vectors/robust/`](test-vectors/robust/README.md) in due famiglie: manifest fondazionali per i componenti deterministici (CBOR deterministico, H256, HKDF, combiner, impegni Merkle delle OPK, padding e AEAD) e manifest di protocollo per scenari end-to-end completi: handshake ROBUST e ratchet bidirezionale da uno stato iniziale fissato. Il manifest attivo `ratchet-v2.json` copre consegna ordinata e fuori ordine, skipped keys, pending drain, replay, deferral per capacità, errori di autenticazione e desincronizzazione; `ratchet-v1.json` resta archiviato e congelato byte per byte. `manifest-registry.json` registra ogni manifest con stato e digest, senza registrare sé stesso. La suite Python consuma ogni voce attiva e verifica l’inventario e i digest dei manifest archiviati. JSON è limitato ai manifest dei vettori; gli oggetti di protocollo rappresentati in quei file sono comunque codificati in CBOR deterministico prima dell’uso crittografico.
 
 Ogni vettore identifica la propria origine. I vettori standard upstream citano la fonte, mentre quelli generati da Lateo offrono copertura di regressione e interoperabilità, non una prova indipendente di correttezza crittografica. Chiavi fisse e shared secret sono indicati esplicitamente come materiale pubblico riservato ai test. La [documentazione del formato](test-vectors/robust/README.md) specifica schema dei manifest, codifiche binarie, operazioni e categorie di errore attese per consumer indipendenti.
 
@@ -130,8 +132,8 @@ L’adapter delle fixture riproduce keypair KEM, incapsulamenti e firme SLH-DSA 
 - `tests/test_poc.py` resta la suite di integrazione separata con primitive reali: ogni esecuzione genera chiavi e firme nuove, esegue nuovi incapsulamenti e decapsulamenti KEM, usa nonce sicuri e scambia messaggi attraverso il relay HTTP reale.
 - `tests/test_vectors.py` ora fornisce direttamente i nonce AEAD invece di applicare monkeypatch a `os.urandom`.
 - I vettori handshake pubblicati in `test-vectors/robust/handshake-v1.json` riproducono l’intero handshake attraverso gli stessi hook e il relay reale su un indirizzo loopback fissato; `tests/test_handshake_vectors.py` consuma ogni voce, positiva e negativa.
-- I vettori ratchet pubblicati in `test-vectors/robust/ratchet-v1.json` riproducono il ratchet ordinato da uno stato iniziale di sessione fissato attraverso gli stessi hook e il relay reale su un secondo indirizzo loopback fissato; `tests/test_ratchet_vectors.py` consuma ogni voce, positiva e negativa, con asserzioni di stato invariato dopo ogni rifiuto. La chiave pubblica McEliece del peer non è duplicata: è fissata tramite SHA-256 e ricavata da `handshake-v1.json`.
-- I vettori pubblicati non dimostrano ancora interoperabilità con un’altra implementazione; consegna fuori ordine e skipped keys restano non supportati dal POC: i vettori del ratchet fissano i rifiuti, non un meccanismo di recupero. Questi restano work item separati.
+- I vettori ratchet attivi in `test-vectors/robust/ratchet-v2.json` riproducono il ratchet da uno stato iniziale fissato attraverso gli stessi hook e il relay reale su un secondo indirizzo loopback fissato; `tests/test_ratchet_vectors.py` consuma ogni voce, inclusi recupero fuori ordine, drain, replay, errori e limiti. La chiave pubblica McEliece del peer non è duplicata: è fissata tramite SHA-256 e ricavata da `handshake-v1.json`. Il v1 archiviato conserva soltanto il consumer di integrità del digest.
+- I vettori pubblicati non dimostrano ancora interoperabilità con un’altra implementazione né correttezza crittografica indipendente. La perdita permanente di envelope con input DH/PQ resta irrecuperabile con il wire format corrente e richiede lavoro canonico separato.
 
 ## CI
 
@@ -154,7 +156,9 @@ Sorgente, archivi e build di liboqs restano nella directory temporanea del runne
 11. rifiuto di fingerprint errata e di replay;
 12. ripetibilità di handshake, ready, envelope bidirezionali e stato del ratchet con hook espliciti e fixture PQ pubbliche riservate ai test;
 13. vettori end-to-end dell'handshake pubblicati in formato language-neutral e consumati dai test: materiale pubblicato, derivazioni, envelope e i quattro rifiuti richiesti;
-14. vettori del ratchet bidirezionale pubblicati in formato language-neutral e consumati dai test: stato iniziale di sessione fisso, catene e chiavi di messaggio, ratchet DH a ogni cambio di direzione, refresh PQ, e i rifiuti di replay e fuori ordine con stato invariato.
+14. vettori del ratchet bidirezionale pubblicati in formato language-neutral e consumati dai test: stato iniziale fisso, catene e chiavi di messaggio, ratchet DH, refresh PQ, replay e recupero fuori ordine;
+15. macchina a stati di ricezione: pending e drain, skipped keys monouso, validazione header/hex, limiti e overflow, replay cache, event ring, snapshot atomici, desincronizzazione, abbandono e interleaving avversari;
+16. registry dei manifest: inventario completo, un solo manifest ratchet attivo, consumer comportamentali e digest dei manifest archiviati.
 
 ## Struttura
 
@@ -172,18 +176,22 @@ requirements.txt
 AGENTS.md            # regole operative per contributori e agenti
 ROADMAP.md           # workstream e criteri di release
 docs/poc-0.3.0-release-readiness.md
+docs/ratchet-state-machine-release-readiness.md
+docs/ratchet-state-machine-release-notes.md
 tests/
 ├── deterministic.py           # provider deterministici esclusivamente per test
 ├── fixtures/
 │   └── protocol-randomness.json
 ├── test_determinism.py
 ├── test_handshake_vectors.py  # consumer dei vettori handshake pubblicati
+├── test_manifest_registry.py  # inventario e digest dei manifest
 ├── test_poc.py
+├── test_ratchet_state_machine.py
 ├── test_ratchet_vectors.py    # consumer dei vettori ratchet pubblicati
 ├── test_serialization.py
 ├── test_vectors.py
 └── vector_support.py
-test-vectors/robust/           # manifest dei vettori (fondazionali + handshake + ratchet)
+test-vectors/robust/           # manifest attivi, archivi e registry
 LICENSE              # AGPL-3.0
 ```
 
@@ -191,17 +199,18 @@ LICENSE              # AGPL-3.0
 
 Questo POC non chiude le questioni aperte della bozza e non va presentato come un’implementazione completa di SimpleX o Signal:
 
-- i messaggi devono arrivare in ordine; non ci sono skipped keys, `MAX_SKIP` o recupero dopo perdite;
+- la perdita permanente di un envelope con input DH/PQ è irrecuperabile con il wire format corrente: pending limitato, eventuale desincronizzazione o abbandono e nuovo agreement; retransmission contract e chain/epoch identifier sono lavoro canonico separato;
+- un gap forgiato oltre `MAX_SKIP` può desincronizzare la sessione prima dell’autenticazione. È una limitazione di policy accettata per il POC, equivalente a un DoS del relay, da riesaminare prima della beta;
 - il ratchet PQ incapsula segreti freschi verso le chiavi KEM dei bundle. Dimostra il post-quantum **dentro** la catena, ma non la forward secrecy del design definitivo: servono prekey/epoche PQ fresche e la loro rotazione;
 - identità e sessioni sono soltanto in memoria, senza storage cifrato o ripristino;
 - il relay è loopback-only, senza persistenza, anti-spam, autorizzazione evoluta della directory o protezione dai pattern di traffico;
 - la directory pubblica permette la sostituzione dei bundle; l’impronta out-of-band rileva la sostituzione rispetto al link, ma non sostituisce un design completo di rotazione e disponibilità;
-- replay cache e stato non hanno gestione della capacità;
+- pending, skipped keys, replay cache ed eventi hanno limiti espliciti; il flooding può tuttavia eliminare i vecchi eventi diagnostici e un gap non colmato può richiedere l’abbandono;
 - `H256` resta SHA-512 troncato a 32 byte; la serializzazione del protocollo è invece allineata a CBOR deterministico RFC 8949;
 - niente gruppi, multi-dispositivo, Paranoid, Compliant o HQC;
 - niente verifica formale, analisi side-channel o audit esterno.
 
-Dopo `poc-0.3.0`, il workstream successivo consigliato è trasformare il ratchet semplificato in una macchina a stati con skipped keys, mantenendo i vettori fondazionali, di handshake e di ratchet come baseline di regressione. La rotazione di prekey PQ fresche sarà oggetto di un successivo workstream di protocollo separato. Sequenza operativa e follow-up sono definiti nella [roadmap](ROADMAP.md).
+Il workstream sul ratchet bounded out-of-order è implementato e revisionato. Il successivo workstream di protocollo riguarda prekey PQ fresche e rotazione; il production-core ADR resta separato. Sequenza operativa, limiti e follow-up sono definiti nella [roadmap](ROADMAP.md) e nel [record di release readiness](docs/ratchet-state-machine-release-readiness.md).
 
 ## Licenza
 
