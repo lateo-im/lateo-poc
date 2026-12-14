@@ -1,11 +1,19 @@
 """Consumers for the published bidirectional ratchet protocol vectors.
 
 The manifest scenario starts from the fixed initial session state published
-in test-vectors/robust/ratchet-v1.json — the state captured after one
+in test-vectors/robust/ratchet-v2.json — the state captured after one
 recording run of the real handshake — and replays the ready confirmation
 plus seven messages per direction through the real Session code paths
 against the in-memory relay bound to the manifest's fixed loopback URL.
 Every expected value is read from the manifest, never hardcoded here.
+
+ratchet-v2.json is the active ratchet manifest: its positive expectations
+are re-pinned byte-identically from ratchet-v1.json (the send path and the
+in-order receive path must not change a single byte), while its reordered,
+forged, replay, and capacity cases pin the bounded out-of-order state
+machine. ratchet-v1.json remains in the directory byte-frozen under
+manifest-registry.json hash-integrity consumption, with no behavioral
+consumer.
 
 The peer McEliece public key is not duplicated in this manifest: it is the
 same recorded keypair published in handshake-v1.json and is pinned here by
@@ -22,8 +30,15 @@ from deterministic import make_test_hooks
 from vector_support import ERROR_TYPES, load_manifest
 
 from lateo_poc import relay
-from lateo_poc.client import Session, decode_blob, rpc
-from lateo_poc.crypto_core import aead_open, hkdf, unpad
+from lateo_poc.client import (
+    AuthenticationError,
+    DesynchronizationError,
+    PendingOverflowError,
+    Session,
+    decode_blob,
+    rpc,
+)
+from lateo_poc.crypto_core import H256, aead_open, hkdf, unpad
 from lateo_poc.serialization import protocol_dumps, protocol_loads
 
 
@@ -232,15 +247,32 @@ class RatchetVectorTests(unittest.TestCase):
     def _snapshot(session):
         """The observable session state that a rejection must not change."""
         return {
-            "send_chain": session.send_chain.hex(),
-            "recv_chain": session.recv_chain.hex(),
+            "send_chain": (
+                session.send_chain.hex() if session.send_chain else None
+            ),
+            "recv_chain": (
+                session.recv_chain.hex() if session.recv_chain else None
+            ),
             "send_n": session.send_n,
             "recv_n": session.recv_n,
+            "generation": session.generation,
             "need_dh_send": session.need_dh_send,
             "expect_dh_recv": session.expect_dh_recv,
-            "own_dh_sk": session.own_dh_sk.hex(),
-            "peer_dh_pk": session.peer_dh_pk.hex(),
-            "seen_blobs": len(session.seen_blobs),
+            "own_dh_sk": session.own_dh_sk.hex() if session.own_dh_sk else None,
+            "peer_dh_pk": session.peer_dh_pk.hex() if session.peer_dh_pk else None,
+            "skipped": {
+                **{
+                    f"prev:{c}": k.hex()
+                    for c, k in session.skipped_keys_prev.items()
+                },
+                **{
+                    f"curr:{c}": k.hex()
+                    for c, k in session.skipped_keys_curr.items()
+                },
+            },
+            "pending": sorted(session.pending),
+            "digests": len(session.seen_digests),
+            "events": list(session.events),
         }
 
     # ------------------------------------------------------------------
@@ -512,57 +544,184 @@ class RatchetVectorTests(unittest.TestCase):
         self.hooks.kem.assert_exhausted()
 
     # ------------------------------------------------------------------
-    # negative vectors
+    # receive, reordered, and forged vectors
 
-    def test_message_replay_rejected(self):
-        vector = self._expected("ratchet-message-replay-rejected")
-        first = self._expected("ratchet-message-a1")
-        session_a, session_b = self._fresh_scenario()
-        blob = session_a.send(first["input"]["text"])
-        # The fresh replay reproduces the published envelope verbatim.
-        self.assertEqual(
-            blob,
-            base64.b64encode(
-                bytes.fromhex(first["expected"]["envelope_cbor_hex"])
-            ).decode("ascii"),
-        )
-        self.assertEqual(session_b.poll(), [first["input"]["text"]])
-        before = self._snapshot(session_b)
+    def test_receive_and_reordered_vectors(self):
+        """Consume every remaining manifest vector; none may be skipped.
+
+        The `receive` vectors are self-contained fresh replays of the
+        ordered scenario. The `receive_reordered` vectors drive one fresh
+        replay per case: the listed envelopes are sent through the real send
+        path (each asserted byte-identical to its published envelope), then
+        the step list delivers, redelivers, forges, or seeds, with every
+        expectation read from the manifest.
+        """
+        for vector in self.manifest["vectors"]:
+            operation = vector["operation"]
+            if operation not in {"receive", "receive_reordered"}:
+                continue
+            with self.subTest(vector=vector["id"]):
+                if operation == "receive":
+                    self._run_receive_vector(vector)
+                else:
+                    self._run_reordered_vector(vector)
+
+    def _run_receive_vector(self, vector):
+        expected = vector["expected"]
+        if "redeliver" in vector["input"]:
+            first = self._expected("ratchet-message-a1")
+            session_a, session_b = self._fresh_scenario()
+            blob = session_a.send(first["input"]["text"])
+            # The fresh replay reproduces the published envelope verbatim.
+            self.assertEqual(
+                blob,
+                base64.b64encode(
+                    bytes.fromhex(first["expected"]["envelope_cbor_hex"])
+                ).decode("ascii"),
+            )
+            self.assertEqual(session_b.poll(), [first["input"]["text"]])
+            before = self._snapshot(session_b)
+            self._post_to_receiver(session_b, blob)
+            with self.assertRaises(ERROR_TYPES[expected["error"]]):
+                session_b.poll()
+            # The rejected redelivery leaves the session state unchanged.
+            self.assertEqual(self._snapshot(session_b), before)
+        else:
+            raise AssertionError(
+                f"unhandled receive input {vector['input']!r}"
+            )
+
+    def _post_to_receiver(self, session, blob):
         rpc(
             self.relay_url,
             "POST",
-            "/q/" + session_b.recv_queue["qid"],
+            "/q/" + session.recv_queue["qid"],
             {"blob": blob},
-            token=session_b.recv_queue["write"],
+            token=session.recv_queue["write"],
         )
-        with self.assertRaises(ERROR_TYPES[vector["expected"]["error"]]):
-            session_b.poll()
-        # The rejected redelivery leaves the session state unchanged.
-        self.assertEqual(self._snapshot(session_b), before)
 
-    def test_out_of_order_rejected(self):
-        vector = self._expected("ratchet-out-of-order-rejected")
-        first = self._expected("ratchet-message-a1")
-        third = self._expected("ratchet-message-a3")
-        session_a, session_b = self._fresh_scenario()
-        session_a.send(first["input"]["text"])
-        self.assertEqual(session_b.poll(), [first["input"]["text"]])
-        self.assertEqual(session_b.recv_n, first["expected"]["n"])
-        before = self._snapshot(session_b)
-        future = base64.b64encode(
-            bytes.fromhex(third["expected"]["envelope_cbor_hex"])
-        ).decode("ascii")
+    def _flush_receiver(self, session):
+        # Harness-side relay order control: consume the queue so that the
+        # next poll sees exactly the envelope the case chooses to deliver.
         rpc(
             self.relay_url,
-            "POST",
-            "/q/" + session_b.recv_queue["qid"],
-            {"blob": future},
-            token=session_b.recv_queue["write"],
+            "GET",
+            "/q/" + session.recv_queue["qid"],
+            token=session.recv_queue["read"],
         )
-        with self.assertRaises(ERROR_TYPES[vector["expected"]["error"]]):
-            session_b.poll()
-        # The rejected delivery leaves the session state unchanged.
-        self.assertEqual(self._snapshot(session_b), before)
+
+    def _assert_state_pins(self, session, pins):
+        merged = {
+            **session.skipped_keys_prev,
+            **session.skipped_keys_curr,
+        }
+        attributes = {
+            "pending_counters": sorted(session.pending),
+            "recv_chain_cleared": session.recv_chain is None,
+        }
+        for key, value in pins.items():
+            if key == "skipped_keys_hex":
+                self.assertEqual(
+                    {
+                        str(counter): key_hex.hex()
+                        for counter, key_hex in merged.items()
+                    },
+                    value,
+                )
+            elif key == "skipped_keys_count":
+                self.assertEqual(len(merged), value)
+            elif key in attributes:
+                self.assertEqual(attributes[key], value, key)
+            else:
+                self.assertEqual(getattr(session, key), value, key)
+
+    def _assert_events_pins(self, session, events):
+        for event in events:
+            self.assertIn(event, session.events)
+
+    def _run_reordered_vector(self, vector):
+        inputs, expected = vector["input"], vector["expected"]
+        self.assertEqual(len(inputs["steps"]), len(expected["steps"]))
+        session_a, session_b = self._fresh_scenario()
+        sent = {}
+        for vid in inputs["send"]:
+            published = self._expected(vid)
+            blob = session_a.send(published["input"]["text"])
+            # The fresh replay reproduces the published envelope verbatim:
+            # the send path and its wire bytes are unchanged.
+            self.assertEqual(
+                blob,
+                base64.b64encode(
+                    bytes.fromhex(published["expected"]["envelope_cbor_hex"])
+                ).decode("ascii"),
+            )
+            sent[vid] = blob
+        for index, step in enumerate(inputs["steps"]):
+            pins = expected["steps"][index]
+            with self.subTest(step=index):
+                if "deliver" in step:
+                    self._flush_receiver(session_b)
+                    self._post_to_receiver(session_b, sent[step["deliver"]])
+                    self.assertEqual(session_b.poll(), pins["texts"])
+                    if "state" in pins:
+                        self._assert_state_pins(session_b, pins["state"])
+                    if "events_contains" in pins:
+                        self._assert_events_pins(
+                            session_b, pins["events_contains"]
+                        )
+                elif "redeliver" in step:
+                    self._flush_receiver(session_b)
+                    self._post_to_receiver(
+                        session_b, sent[step["redeliver"]]
+                    )
+                    with self.assertRaises(ERROR_TYPES[pins["error"]]):
+                        session_b.poll()
+                elif "post_forged" in step:
+                    blob = base64.b64encode(
+                        bytes.fromhex(inputs["forged_envelope_cbor_hex"])
+                    ).decode("ascii")
+                    before = self._snapshot(session_b)
+                    self._flush_receiver(session_b)
+                    self._post_to_receiver(session_b, blob)
+                    with self.assertRaises(ERROR_TYPES[pins["error"]]):
+                        session_b.poll()
+                    if pins.get("state_unchanged"):
+                        # The failed forged derivation left the session
+                        # byte-identical, event log included.
+                        self.assertEqual(self._snapshot(session_b), before)
+                    else:
+                        self._assert_state_pins(session_b, pins["state"])
+                        if "events_contains" in pins:
+                            self._assert_events_pins(
+                                session_b, pins["events_contains"]
+                            )
+                elif "seed_skipped_keys" in step:
+                    seed = step["seed_skipped_keys"]
+                    for i in range(seed["count"]):
+                        counter = seed["first_counter"] + i
+                        session_b.skipped_keys_curr[counter] = H256(
+                            b"lateo/test-only/skipped-seed"
+                            + bytes.fromhex(seed["key_hex"])
+                            + counter.to_bytes(8, "big")
+                        )
+                else:
+                    self.fail(f"unknown reordered step {step!r}")
+
+    def test_pending_overflow_category_is_registered(self):
+        # The extended public error taxonomy is wired into the vector
+        # support so that pending-store-overflow and message-desynchronized
+        # remain consumable categories (design §17).
+        self.assertIs(
+            ERROR_TYPES["pending-store-overflow"], PendingOverflowError
+        )
+        self.assertIs(
+            ERROR_TYPES["message-desynchronized"],
+            DesynchronizationError,
+        )
+        self.assertIs(
+            ERROR_TYPES["message-authentication-failed"],
+            AuthenticationError,
+        )
 
 
 if __name__ == "__main__":

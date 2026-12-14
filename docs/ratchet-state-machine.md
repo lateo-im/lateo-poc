@@ -1,7 +1,9 @@
 # Bounded skipped-key and out-of-order ratchet semantics — design
 
 - Status: approved with orchestrator amendments; revised after the orchestrator
-  review of merged PR #19; implementation is a separate issue and PR.
+  review of merged PR #19; implementation-clarified in the state-machine
+  implementation PR (issue #21), which records the two mandatory
+  clarifications of that issue.
 - Baseline: `main` at `0c73a89` (this design merged as PR #17 from baseline
   `2c40c0b`, `poc-0.3.0`); this revision is written against `main` at
   `513b26d` (PR #19).
@@ -44,6 +46,22 @@ constraint (§11, §12); the mutation and snapshot rules are stated as an
 explicit taxonomy instead of a blanket claim (§9.1); and the
 manifest-registry inventory is an executable equation that excludes the
 registry itself (§16, §17).
+
+Implementation clarification (issue #21): the implementation PR records the
+two mandatory clarifications of the implementation issue. First, the
+pending-memory bound is made effective at the encoded-header level: unknown
+message-header keys are rejected, the header carries exactly the mandatory
+`v`, `kind`, `sid`, `n` keys plus only the optional `dh` and
+counter-scheduled `ct_s` / `ct_m` keys, and each present `dh`, `ct_s`, and
+`ct_m` value must be exactly twice its expected byte length in ASCII
+hexadecimal characters, rejecting whitespace and every other character
+`bytes.fromhex()` tolerates outside that representation (§5, §7.1, §16
+item 7). Second, diagnostic events are implemented as fixed-template
+strings with bounded counter or reason payloads: the existing templates are
+preserved verbatim so the active `send()` path is not restructured, the
+`MAX_EVENTS = 256` newest-first-retention ring covers all session event
+producers, and the record-size figures count bounded logical event material
+rather than interpreter-dependent Python object overhead (§4.2, §10, §14).
 
 ## 1. Scope and non-goals
 
@@ -239,19 +257,30 @@ confirmed this outcome for the workstream (§15, §19 Q1–Q2).
 | `pending` | envelopes for counters above the receive head, keyed by counter | `MAX_PENDING` entries (§7) |
 | `seen_digests` | bounded FIFO cache of processed blob digests | `MAX_REPLAY` entries (§8) |
 | `generation` (`G`) | number of processed incoming DH-carrying messages / current chain generation index | unbounded counter (small integer) |
-| `events` | bounded diagnostic event log: fixed-vocabulary event kind, counter, at most one bounded payload per record | `MAX_EVENTS = 256` records, newest retained (§10) |
+| `events` | bounded diagnostic event log: fixed-template records with one bounded counter or reason payload (§4.2) | `MAX_EVENTS = 256` records, newest retained (§10) |
 | `desynchronized`, `desync_reason` | terminal flag and cause | — |
 
 **Diagnostic event log.** `events` is a ring buffer of at most
 `MAX_EVENTS = 256` records, retaining the newest ones: appending to a full
-log evicts the oldest record (orchestrator decision, PR #19 review). Each
-record is fixed-shape — an event kind from a fixed vocabulary, the counter,
-and at most one bounded payload such as a reason code or a dropped counter —
-so a record costs at most 64 bytes of stored material and the whole log at
-most 16 KiB (§10). Events are observability only: no protocol decision reads
-them, and under event flooding an attacker can churn the log and evict
-earlier records, so diagnostic retention is best-effort while log size never
-is (§14).
+log evicts the oldest record (orchestrator decision, PR #19 review). Every
+record is a fixed-template string with at most one bounded counter or
+reason-code payload. The implementation clarification of issue #21 keeps the
+existing templates — `"ready: ..."`, `"send n={n}: DH ratchet"`,
+`"send n={n}: sntrup761 refresh"`, `"send n={n}: McEliece refresh"`,
+`"recv n={n}: DH ratchet"`, `"recv n={n}: sntrup761 refresh"`,
+`"recv n={n}: McEliece refresh"` — verbatim, so the active `send()` path is
+not restructured and its event operations stay compatible; every new state
+machine event uses the same fixed-template shape (skipped-key storage and
+use, pending storage, drainage and drops, capacity deferral,
+desynchronization), with the reason code drawn from a fixed vocabulary
+(`excessive gap`, `abandoned`). The size figures count bounded logical event
+material — the fixed template text plus its bounded payload, at most 64
+bytes per record and at most 16 KiB per full log (§10) — and deliberately
+exclude interpreter-dependent Python string-object overhead, which is
+bounded instead by the fixed record count. Events are observability only:
+no protocol decision reads them, and under event flooding an attacker can
+churn the log and evict earlier records, so diagnostic retention is
+best-effort while log size never is (§14).
 
 `recv_n`, `recv_chain`, `need_dh_send`, `expect_dh_recv` (hint only),
 `own_dh_sk`, `peer_dh_pk`, and the KEM secret-key references keep their current
@@ -273,17 +302,29 @@ For each arriving envelope, in order:
    `ReplayError`. No state change.
 2. **Structural validation.** Envelope decodes as protocol CBOR; `v == 1`;
    `kind == "msg"`; `sid` matches; `n` is an integer with `1 <= n <= 2^64 - 1`;
-   `ct_s` / `ct_m` presence matches the PQ schedule for `n`. Field sizes are
-   pinned at admission so that every later store bound is derivable: a
-   present `dh` is 32 bytes (X25519), a present `ct_s` is 1039 bytes
-   (sntrup761), a present `ct_m` is 194 bytes
-   (Classic-McEliece-6960119), and the ciphertext is exactly
+   `ct_s` / `ct_m` presence matches the PQ schedule for `n`. The header key
+   set is exact: no unknown message-header key is accepted, and the header
+   carries the mandatory `v`, `kind`, `sid`, and `n` keys plus only the
+   optional `dh` and the counter-scheduled `ct_s` / `ct_m` keys (issue #21
+   mandatory clarification). Field sizes are pinned at the encoded level, so
+   that every later store bound is derivable from the representation
+   actually admitted: each present `dh`, `ct_s`, and `ct_m` value contains
+   exactly twice its expected byte length in ASCII hexadecimal characters —
+   a present `dh` is 32 bytes (X25519, 64 characters), a present `ct_s` is
+   1039 bytes (sntrup761, 2078 characters), a present `ct_m` is 194 bytes
+   (Classic-McEliece-6960119, 388 characters) — and whitespace and every
+   other character ignored or accepted by `bytes.fromhex()` outside that
+   exact hexadecimal representation is rejected. The ciphertext is exactly
    `28 + k * BLOCK` bytes (12-byte nonce, `k` padding blocks, 16-byte tag)
    with `1 <= k <= 17` — `17 = ceil((4 + 244 + MAX_TEXT) / BLOCK)` is the
    largest honest padding multiple (§7.1), 244 bytes being the fixed body
-   CBOR overhead. Oversized or misaligned inputs fail here like any other
-   structural failure. Failures raise `ProtocolError` or `ProfileError` with
-   no state change. DH presence is not validated here (§3.3.1).
+   CBOR overhead. Oversized, misaligned, or misencoded inputs fail here
+   like any other structural failure. The authenticated header bytes remain
+   the AEAD associated data exactly as before; no honest sender's wire field
+   is added, removed, or reinterpreted. All of these checks precede counter
+   classification and pending admission. Failures raise `ProtocolError` or
+   `ProfileError` with no state change. DH presence is not validated here
+   (§3.3.1).
 3. **Counter classification.** Apply the decision table below.
 4. **Commit or rollback.** Only successful authentication commits state (§9);
    the mutation taxonomy of §9.1 classifies exactly which paths mutate what.
@@ -351,26 +392,35 @@ rows 5, 7, and 8 and the terminal transition of row 4, are §9.1.
 ### 7.1 Storage policy
 
 - **Keying.** One entry per counter: the envelope's decoded `(header,
-  ciphertext)`. The header is kept exactly as structurally validated — its
-  `v`, `kind`, `sid`, `n` and the optional `dh`, `ct_s`, `ct_m` hex strings are
-  stored as decoded, never re-encoded — and the ciphertext is stored as raw
-  bytes (nonce, AEAD ciphertext, tag). Entries are unauthenticated by
-  definition (they could not be derived when they arrived). An attacker who
-  copies a session id can fill the store with forged entries; the bound below
-  is the whole exposure.
+  ciphertext)` plus the blob digest computed at step 1 of §5. The header is
+  kept exactly as structurally validated — its `v`, `kind`, `sid`, `n` and
+  the optional `dh`, `ct_s`, `ct_m` hex strings are stored as decoded, never
+  re-encoded — and the ciphertext is stored as raw bytes (nonce, AEAD
+  ciphertext, tag). The retained 32-byte digest lets a drained entry commit
+  exactly like a direct in-order arrival (§5 step 4, §7.2) without
+  re-deriving the envelope's blob bytes; it stays well inside the per-entry
+  bound below. Entries are unauthenticated by definition (they could not be
+  derived when they arrived). An attacker who copies a session id can fill
+  the store with forged entries; the bound below is the whole exposure.
 - **Capacity.** `MAX_PENDING = 64` entries. The per-entry bound is derived,
   not guessed, from the structural admissibility of §5 and the profile: the
   ciphertext is at most `12 + 17 * BLOCK + 16 = 69,660` bytes (`k = 17`, the
   largest honest padding multiple, `ceil((4 + 244 + MAX_TEXT) / BLOCK)`),
   and the decoded header adds at most 2,562 hex characters of material
   (sid 16 B, `dh` 32 B, `ct_s` 1039 B, `ct_m` 194 B) plus fixed small
-  fields. Each stored entry is therefore below 72 KiB, including interpreter
-  object overhead, and a full store is below 4.5 MiB at POC parameters. The
-  earlier figures of roughly 10 KiB per padded envelope and less than 1 MiB
-  per store were incorrect: they ignored `MAX_TEXT = 64 KiB` texts. The value
-  64 still covers realistic relay reordering bursts and remains small enough
-  to exercise exhaustively in tests. The largest admissible pending entry and
-  this accounting are pinned by an implementation test (§16 item 7).
+  fields. The strict encoded-header validation of §5 (issue #21 mandatory
+  clarification) makes this figure describe the representation actually
+  admitted: the header key set is exact and every hex field is exactly twice
+  its pinned byte length in ASCII characters, so no padding, whitespace, or
+  oversized encoding can enlarge an entry beyond the accounting. Each
+  stored entry — header, ciphertext, and digest — is therefore below
+  72 KiB, including interpreter object overhead, and a full store is below
+  4.5 MiB at POC parameters. The earlier figures of roughly 10 KiB per
+  padded envelope and less than 1 MiB per store were incorrect: they
+  ignored `MAX_TEXT = 64 KiB` texts. The value 64 still covers realistic
+  relay reordering bursts and remains small enough to exercise
+  exhaustively in tests. The largest admissible pending entry and this
+  accounting are pinned by an implementation test (§16 item 7).
 - **Overflow.** When the store is full, a new pending candidate is dropped
   (first-come-first-served; older entries have smaller counters and better
   drain prospects). The drop is recorded as a session event with the counter;
@@ -533,11 +583,11 @@ exact assertions in the test plan (§16 item 8).
 | Structure | Bound | Justification |
 | --- | --- | --- |
 | Skipped message keys | `MAX_SKIP = 1000` per chain generation, at most two live generations → `<= 2000` keys (~96 KiB) | canonical §8 value adopted unchanged; two generations match the canonical "per chain" retention (Signal-equivalent); accumulated-overflow reading confirmed by the orchestrator: explicit deferral, never a silent loss (§6, §19 Q3) |
-| Pending envelopes | `MAX_PENDING = 64` entries (< 4.5 MiB) | per-entry bound derived from `MAX_TEXT`, `BLOCK`, encoding overhead, and the pinned header inputs — under 72 KiB per entry (§7.1); reordering bursts are shallow in a per-direction FIFO relay model; large enough for tests to exercise policy boundaries; overflow drops rather than desynchronizes (§7.1) |
+| Pending envelopes | `MAX_PENDING = 64` entries (< 4.5 MiB) | per-entry bound derived from `MAX_TEXT`, `BLOCK`, encoding overhead, and the pinned header inputs — under 72 KiB per entry, covering the exact encoded representation admitted by the strict §5 validation (issue #21) plus the retained digest (§7.1); reordering bursts are shallow in a per-direction FIFO relay model; large enough for tests to exercise policy boundaries; overflow drops rather than desynchronizes (§7.1) |
 | Replay digest cache | `MAX_REPLAY = 128` (4 KiB) | advisory fast path only (§8); correctness independent of the window |
-| Diagnostic event log | `MAX_EVENTS = 256` records (16 KiB) | ring buffer retaining the newest records; fixed-shape records — kind, counter, at most one bounded payload (§4.2); observability only, never a protocol input |
+| Diagnostic event log | `MAX_EVENTS = 256` records (16 KiB of bounded logical event material) | ring buffer retaining the newest records; fixed-template records with one bounded counter or reason payload; the 16 KiB figure counts the logical material, not interpreter-dependent Python object overhead (§4.2); observability only, never a protocol input |
 | Per-message CPU | at most `MAX_SKIP + 1` symmetric chain steps — the staged gap plus the trigger's own step, two H256 each, sub-millisecond total — plus at most one sntrup761 and one McEliece decapsulation for the message's own PQ step | gap check (row 4) precedes derivation, capping the gap at `MAX_SKIP`; skipped counters are symmetric-only by construction; the decapsulation cost is inherited unchanged from the current in-order design (an attacker could already force it today) |
-| Pending store stuffing | bounded by `MAX_PENDING` entries, each within the §7.1 per-entry bound | forged entries occupy bounded memory — structural size pins (§5) reject oversized ciphertexts and header inputs at admission — and are dropped at overflow; the relay can flood queues anyway, so this adds no new denial surface |
+| Pending store stuffing | bounded by `MAX_PENDING` entries, each within the §7.1 per-entry bound | forged entries occupy bounded memory — the strict encoded-header validation of §5 rejects oversized ciphertexts, unknown header keys, and any non-exact hexadecimal encoding at admission — and are dropped at overflow; the relay can flood queues anyway, so this adds no new denial surface |
 | One commit's drain | at most `MAX_PENDING` entries attempted; at most 22 + 1 sntrup761 and 11 + 1 McEliece decapsulations at POC parameters for one full commit | 22 sntrup761 / 11 McEliece bound the drain alone; the committing direct message may add its own PQ step (§7.3); every attempted entry leaves the store; a forged entry pays its KEM cost once and stops the drain (§7.3) |
 | One `poll()` batch (`B` blobs) | at most `4B + 128` KEM decapsulations; at most `B * (MAX_SKIP + 1) + (B + 64)` symmetric chain steps (two H256 each); `B + 64` returned texts | two decapsulations per direct derivation and per drain attempt, `B + 64` drain attempts at most (§7.3); drains remove store entries only; no store grows mid-drain (§7.3) |
 | Total session memory | O(1) with respect to traffic volume: stores above plus fixed chain/counter state | no structure grows with session lifetime |
@@ -820,9 +870,13 @@ must be pinned):
    admitted through row 5 or 7 — asserting the per-entry accounting
    (72 KiB) and the full-store accounting (4.5 MiB at 64 entries) of
    §7.1, plus the structural rejection of `k = 18`, misaligned ciphertext
-   lengths, and oversized header inputs (§5); `MAX_REPLAY` eviction falling
+   lengths, oversized header inputs, unknown message-header keys, and
+   whitespace-padded or otherwise overlong hexadecimal strings that would
+   decode to the expected number of bytes (§5, issue #21 mandatory
+   clarification); `MAX_REPLAY` eviction falling
    back to counter-based rejection; `MAX_EVENTS` ring eviction retaining
-   the newest 256 records under a synthetic event flood. If the
+   the newest 256 records under a synthetic event flood, with every
+   retained record a bounded fixed-template string. If the
    implementation is ever rebased on canonical `EPOCH = 50`,
    a full-width staged derivation at `MAX_SKIP` becomes representable and must
    be added with deterministic hooks.
