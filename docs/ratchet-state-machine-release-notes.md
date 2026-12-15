@@ -1,7 +1,10 @@
-# Next Lateo POC release — draft release notes
+# Lateo POC 0.4.0 — ROBUST release notes
 
-**Status: draft. The release version and milestone are undecided. No release or
-tag has been created.**
+**Release:** `poc-0.4.0`
+
+**Milestone:** [`poc-0.4.0 — Ratchet state-machine hardening`](https://github.com/lateo-im/lateo-poc/milestone/2)
+
+**Tracking issue:** [#27](https://github.com/lateo-im/lateo-poc/issues/27)
 
 This release completes the ratchet state-machine hardening workstream for the
 ROBUST proof of concept. Lateo remains experimental software, not
@@ -33,6 +36,9 @@ production-ready and not externally audited.
   transitions now have explicit state and error semantics.
 - Diagnostic logging is bounded without changing the existing event text used
   by honest ordered sending.
+- The bootstrap now downloads the immutable archive for the pinned liboqs
+  commit and verifies its SHA-256, so upstream branch movement no longer blocks
+  clean-checkout builds or selects different source.
 
 ## Breaking change
 
@@ -54,11 +60,22 @@ The final code passed clean-checkout GitHub Actions validation with the
 
 https://github.com/lateo-im/lateo-poc/actions/runs/49261520968
 
+The documentation closeout PR #26 also passed the same workflow on merge commit
+`1bd2a51449b667d9468ffa8e70443f8b9eebc989`:
+
+https://github.com/lateo-im/lateo-poc/actions/runs/49289488654
+
+PR #30 validated immutable liboqs source acquisition and the same test suite
+and demo on merge commit `1310ebbc938a4f804e29fe3ac6bac2ff27810875`:
+
+https://github.com/lateo-im/lateo-poc/actions/runs/49430733562
+
 Aggregate validation exercises a real multi-message polling batch and checks
 the approved KEM, chain-step, returned-text, and pending-store bounds.
 
-The documentation closeout must also merge and pass CI on the exact release
-candidate before a version or tag is approved.
+The `poc-0.4.0` tag and GitHub release are created only on the final
+release-documentation merge commit after its clean-checkout CI succeeds. The
+published release identifies that exact commit and run.
 
 ## Known limitations
 
@@ -79,9 +96,8 @@ candidate before a version or tag is approved.
   remain a separate protocol workstream.
 - Lateo-generated vectors do not independently prove cryptographic correctness
   or interoperability with another implementation.
-- The existing liboqs source-pin and compatibility-warning limitations remain;
-  immutable sources and an officially compatible liboqs/liboqs-python pair are
-  required before beta.
+- The existing liboqs/liboqs-python compatibility warning remains; an
+  officially compatible release pair is required before beta.
 
 ## Next workstreams
 

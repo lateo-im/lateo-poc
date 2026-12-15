@@ -6,8 +6,10 @@
 - Implementation PR: [#22](https://github.com/lateo-im/lateo-poc/pull/22)
 - Final corrective code PR: [#24](https://github.com/lateo-im/lateo-poc/pull/24)
 - Verified final-code post-merge CI: [run 49261520968](https://github.com/lateo-im/lateo-poc/actions/runs/49261520968), `success`
-- Release version and milestone: undecided
-- Release notes: [English draft](ratchet-state-machine-release-notes.md)
+- Release version: `poc-0.4.0`
+- Release milestone: [`poc-0.4.0 — Ratchet state-machine hardening`](https://github.com/lateo-im/lateo-poc/milestone/2)
+- Release issue: [#27](https://github.com/lateo-im/lateo-poc/issues/27)
+- Release notes: [English notes](ratchet-state-machine-release-notes.md)
 
 ## Scope and method
 
@@ -85,6 +87,9 @@ only that test, drives one real `poll()` with `B = 2`, applies the exact
 - **Aggregate `poll()` validation gap:** resolved by PR #24 and run 49261520968.
 - **Frozen v1 inventory:** all 20 original cases have an explicit disposition;
   the archived digest and the 27-case active inventory were verified.
+- **Moving-branch liboqs archive coupling:** resolved by PR #30 using the
+  immutable archive for the existing pinned commit and its verified SHA-256;
+  post-merge CI run 49430733562 passed with the 82-test suite and demo.
 
 ### Accepted POC limitations
 
@@ -108,11 +113,9 @@ only that test, drives one real `poll()` with `B = 2`, applies the exact
   regression and interoperability coverage, not independent cryptographic
   proof or demonstrated interoperability with a second implementation. Fixed
   loopback ports fail rather than skip when occupied.
-- **Existing POC environment limits:** Linux-only bootstrap support, the
-  moving-branch liboqs archive coupling, and the visible
-  liboqs/liboqs-python compatibility warning remain accepted for the POC but
-  must be addressed with immutable sources and an officially compatible pair
-  before beta.
+- **Existing POC environment limits:** Linux-only bootstrap support and the
+  visible liboqs/liboqs-python compatibility warning remain accepted for the
+  POC. An officially compatible release pair is still required before beta.
 
 ### Deferred to separately owned work
 
@@ -137,14 +140,22 @@ workstream at `ffd8cf83e569868fb1d70b34a9e1a0b620d8b1fc`. The accepted POC
 limitations above must remain visible in the release notes, and the D1 policy
 retains its explicit beta-reconsideration marker.
 
-Before any release:
+Release-gate status:
 
-1. Merge this documentation-only closeout PR.
-2. Confirm clean-checkout CI is green on the exact resulting release-candidate
-   commit, including the 82-test suite and demo.
-3. Review the English release-notes draft with the user and decide the version
-   and milestone.
-4. Only after explicit user approval, publish the notes and tag the exact
-   reviewed commit. Do not attach obsolete archives.
+1. Documentation closeout PR #26 is merged at
+   `1bd2a51449b667d9468ffa8e70443f8b9eebc989`; clean-checkout CI
+   [run 49289488654](https://github.com/lateo-im/lateo-poc/actions/runs/49289488654)
+   completed successfully with the 82-test suite and demo.
+2. Bootstrap correction PR #30 is merged at
+   `1310ebbc938a4f804e29fe3ac6bac2ff27810875`; clean-checkout CI
+   [run 49430733562](https://github.com/lateo-im/lateo-poc/actions/runs/49430733562)
+   completed successfully with the 82-test suite and demo.
+3. The user reviewed and approved version `poc-0.4.0`, milestone 2, and
+   publication of the English notes after final validation.
+4. The release-finalization PR for issue #27 must merge and pass clean-checkout
+   CI on its exact merge commit, including the 82-test suite and demo.
+5. Only that verified merge commit may be tagged `poc-0.4.0` and published as
+   the GitHub release. Do not attach obsolete archives.
 
-No version, milestone, GitHub release, or tag is authorized by this record.
+The remaining accepted limitations and deferred follow-ups are unchanged by
+release finalization.
