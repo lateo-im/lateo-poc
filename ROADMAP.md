@@ -44,11 +44,11 @@ The `poc-0.4.0` tag and GitHub release target the exact release-finalization
 merge commit once its clean-checkout CI passes. Release finalization changes no
 protocol code, tests, or vectors.
 
-## Current engineering work: libmceliece backend
+## Completed engineering work: libmceliece backend
 
-Issue #31 replaces only the Classic McEliece implementation backend with pinned libmceliece, while liboqs remains responsible for sntrup761 and SLH-DSA. The non-`pc` 6960119 algorithm identifier, protocol semantics, wire bytes, test hooks, and existing vector files are frozen. Acceptance requires fresh round-trips, identical decapsulation of all recorded McEliece vectors, the complete suite and demo, and green clean-checkout CI. Canonical rationale and protocol references are tracked by lateo-im/lateo#1. This migration has no release assignment yet.
+Issue #31 and PR #32 replaced only the Classic McEliece implementation backend with pinned libmceliece, while liboqs remains responsible for sntrup761 and SLH-DSA. The non-`pc` 6960119 algorithm identifier, protocol semantics, wire bytes, test hooks, vector JSON, and fixtures remained frozen. Fresh round-trips and all three recorded McEliece decapsulations passed in the 84-test suite, and the demo completed successfully. Post-merge CI [run 49551357966](https://github.com/lateo-im/lateo-poc/actions/runs/49551357966) passed on merge commit `2fb448e554b19a34dbf0bc850d85221d35c8d052`. Canonical rationale and protocol references were merged in lateo-im/lateo#2. Upstream `mceliece-fulltest` remains an explicit beta gate; this migration has no release assignment yet.
 
-## Subsequent protocol work: fresh PQ prekeys
+## Next protocol work: fresh PQ prekeys
 
 After the backend migration, design and implement fresh post-quantum prekeys, epoch rotation, and lifecycle rules required by the intended forward-secrecy design. The current POC reuses bundle KEM keys for ratchet refreshes and must not be presented as the final PQ forward-secrecy construction.
 
