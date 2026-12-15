@@ -19,7 +19,7 @@ The orchestrator coordinates scope and architectural decisions. Operative sessio
 - No global user identity; use pairwise, unidirectional queues and blind relays.
 - Production private keys are generated and stored only on clients.
 - Do not sign messages: repudiability is an intentional property.
-- Do not invent cryptographic primitives or modify liboqs to simulate deterministic cryptography.
+- Do not invent cryptographic primitives or modify liboqs, libmceliece, or their RNGs to simulate deterministic cryptography.
 - Do not change algorithm profiles, wire formats, protocol state transitions, or cryptographic parameters outside the approved issue scope.
 - Protocol objects use deterministic CBOR. JSON is confined to administrative relay transport and test-vector manifests.
 - Production randomness must remain secure. Deterministic hooks are test-only; no process-wide RNG replacement or global `os.urandom` monkeypatching.
@@ -32,7 +32,7 @@ The orchestrator coordinates scope and architectural decisions. Operative sessio
 
 `bootstrap.py` is the single environment entry point for local development and CI. It must remain safe to rerun and must not depend on persistent sandbox state.
 
-Before importing `oqs`, make the verified liboqs shared library visible as documented in the README. The bootstrap itself must never trigger liboqs-python's unpinned on-demand installer.
+Before importing `oqs` or `lateo_poc`, make the verified liboqs and libmceliece shared libraries visible as documented in the README. The bootstrap itself must never trigger liboqs-python's unpinned on-demand installer. Classic McEliece uses only the pinned libmceliece non-`pc` 6960119 adapter; liboqs remains limited to sntrup761 and SLH-DSA.
 
 A clean-checkout GitHub Actions run is the canonical validation. Local validation is useful but does not replace it. Report exactly which commands were executed and their results. If something was not run, say so explicitly.
 

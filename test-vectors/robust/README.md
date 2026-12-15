@@ -202,7 +202,7 @@ The manifest adds two component-wide sections shared by every vector:
 
 The test-only deterministic generation expands a seed into a byte stream as `SHA-256("lateo/test-only/randomness" || 0x00 || seed || counter)` chained from counter 0, discarding nothing. The curve and Ed25519 providers take the next 32 bytes of their stream as each private key and derive the public key. Entropy, OPK ids, queue identifiers, the bundle channel, and the two AEAD nonces are consumed from their streams in protocol order. An independent consumer can reconstruct the initiator bundle byte-for-byte from `material` with these rules; its fingerprint and digest must match the published pins.
 
-`recorded_with` records the liboqs commit and liboqs-python binding used to produce the recorded PQ material, matching the pinned environment documented in the main README.
+`recorded_with` records the liboqs commit and liboqs-python binding used to produce the recorded PQ material, matching the original recording environment. This provenance remains historical and is not rewritten during backend migrations. The current consumer decapsulates the same Classic McEliece 6960119 non-`pc` ciphertexts with pinned libmceliece 20260622 and requires the identical recorded shared secrets; `tests/test_mceliece_backend.py` covers the handshake ciphertext and both active ratchet ciphertexts directly. No manifest was re-recorded or changed for this migration.
 
 ### Operations
 

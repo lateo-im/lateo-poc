@@ -10,23 +10,23 @@ valid environment it downloads, configures and builds nothing.
 
 What the bootstrap does
 -----------------------
-* Checks the required toolchain: Python 3.12, a C compiler, CMake, Ninja
-  and Git.  The script never installs system packages; missing tools
-  produce a diagnostic instead.
+* Checks the required toolchain: Python 3.12, a C compiler, CMake, Ninja,
+  Git, Make and Valgrind. The script never installs system packages;
+  missing tools produce a diagnostic instead.
 * Checks the Python dependencies pinned in ``requirements.txt`` and
   installs them with pip only when one is missing or at a different
   version.
-* Verifies the local liboqs shared library by loading it with ctypes
-  and checking ``OQS_version()`` plus every algorithm the POC needs.
+* Verifies the local liboqs and libmceliece shared libraries by loading
+  them with ctypes and checking versions, algorithms and public symbols.
   A library that merely exists on disk is not considered valid.  The
   script itself never imports the ``oqs`` package: liboqs-python has an
   on-demand installer that would silently build a different, unpinned
   liboqs into ``~/_oqs``, and the bootstrap must never trigger it.
-* When the library is missing or incompatible, the bootstrap downloads
-  the immutable archive for the pinned commit, verifies its documented
-  SHA-256, extracts it and builds it with the documented minimal CMake
-  configuration.  Any mismatch is a hard error: the bootstrap never
-  falls back to unverified or different source.
+* When a library is missing or incompatible, the bootstrap downloads only
+  immutable pinned archives, verifies their documented SHA-256 values,
+  extracts them and builds the documented minimal liboqs configuration and
+  the upstream libmceliece dependency flow. Any mismatch is a hard error:
+  the bootstrap never falls back to unverified or different source.
 
 Modes and options
 -----------------
@@ -35,7 +35,7 @@ Modes and options
                component required for building and running the POC is
                present and valid.
 ``--version``  Print the bootstrap version.
-``--source-dir``, ``--build-dir``, ``--downloads-dir``
+``--source-dir``, ``--build-dir``, ``--native-dir``, ``--downloads-dir``
                Override the local artifact directories.  Defaults live
                below the repository root and match the README.
 ``--parallel`` Build jobs passed to ``cmake --build`` (default 2, the
@@ -44,8 +44,8 @@ Modes and options
 Local, non-persistent artifacts
 -------------------------------
 ``liboqs/`` (extracted source), ``liboqs-build/`` (build tree with
-``lib/liboqs.so.*``) and ``downloads/`` (source archive) are gitignored
-scratch directories.  They can be deleted at any time; rerunning this
+``lib/liboqs.so.*``), ``native/`` (McEliece sources, builds and private
+prefix) and ``downloads/`` (source archives) are gitignored scratch directories.  They can be deleted at any time; rerunning this
 script recreates whatever is missing.  Each directory keeps a hidden
 ``.lateo-bootstrap.json`` stamp describing what was provisioned, so a
 recipe change (new pin, new flags, new bootstrap version) triggers a
@@ -65,7 +65,15 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-BOOTSTRAP_VERSION = 2
+from native_bootstrap import (
+    NativeBootstrapError,
+    emit_native_report,
+    inspect_native,
+    native_library_dir,
+    provision_native,
+)
+
+BOOTSTRAP_VERSION = 3
 
 # Documented liboqs pin: see the "Dipendenze" section of the README.  The
 # recorded validation uses liboqs 0.18.0-dev at this commit.  The immutable
@@ -80,18 +88,18 @@ LIBOQS_ARCHIVE_URL = (
 )
 LIBOQS_EXPECTED_VERSION = "0.18.0-dev"
 
-# Public liboqs algorithm names required by the ROBUST profile.
-REQUIRED_KEMS = ("sntrup761", "Classic-McEliece-6960119")
+# Public liboqs algorithm names still required by the ROBUST profile.
+# Classic McEliece is provided separately by the pinned libmceliece backend.
+REQUIRED_KEMS = ("sntrup761",)
 REQUIRED_SIGS = ("SLH_DSA_PURE_SHA2_192S",)
 
 # Minimal build configuration documented in the README and used by CI.
 CMAKE_CONFIGURATION = (
     "BUILD_SHARED_LIBS=ON",
     "OQS_BUILD_ONLY_LIB=ON",
-    "OQS_ENABLE_KEM_CLASSIC_MCELIECE=ON",
     (
         "OQS_MINIMAL_BUILD=KEM_ntruprime_sntrup761;"
-        "KEM_classic_mceliece_6960119;SIG_slh_dsa_pure_sha2_192s"
+        "SIG_slh_dsa_pure_sha2_192s"
     ),
 )
 
@@ -100,7 +108,7 @@ STAMP_NAME = ".lateo-bootstrap.json"
 TOOLS_HINT = (
     "install them with your distribution package manager; CI uses: "
     "sudo apt-get install --yes --no-install-recommends "
-    "build-essential cmake ninja-build libssl-dev"
+    "build-essential cmake ninja-build libssl-dev valgrind"
 )
 
 
@@ -585,6 +593,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="liboqs build directory (default: <repo>/liboqs-build)",
     )
     parser.add_argument(
+        "--native-dir",
+        type=Path,
+        default=None,
+        help="libmceliece sources, builds and private prefix (default: <repo>/native)",
+    )
+    parser.add_argument(
         "--downloads-dir",
         type=Path,
         default=None,
@@ -607,6 +621,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help=argparse.SUPPRESS,
     )  # internal: used to inspect the library in a fresh child process
+    parser.add_argument(
+        "--verify-native",
+        type=Path,
+        default=None,
+        help=argparse.SUPPRESS,
+    )  # internal: used to inspect libmceliece with its private dependencies
     args = parser.parse_args(argv)
     if args.parallel < 1:
         parser.error("--parallel must be a positive integer")
@@ -619,11 +639,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify_library is not None:
         # Internal child entry point; must emit exactly one JSON object.
         return emit_library_report(args.verify_library)
+    if args.verify_native is not None:
+        # Internal child entry point; must emit exactly one JSON object.
+        return emit_native_report(args.verify_native)
     source_dir = (args.source_dir or root / "liboqs").resolve()
     build_dir = (args.build_dir or root / "liboqs-build").resolve()
+    native_dir = (args.native_dir or root / "native").resolve()
     downloads_dir = (args.downloads_dir or root / "downloads").resolve()
-    if len({source_dir, build_dir, downloads_dir}) != 3:
-        log("[!!] source, build and downloads directories must be distinct")
+    if len({source_dir, build_dir, native_dir, downloads_dir}) != 4:
+        log("[!!] source, build, native and downloads directories must be distinct")
         return 1
 
     log(f"== Lateo POC bootstrap (version {BOOTSTRAP_VERSION}) ==")
@@ -649,6 +673,8 @@ def main(argv: list[str] | None = None) -> int:
         "cmake": probe_tool(("cmake",)),
         "ninja": probe_tool(("ninja", "ninja-build")),
         "git": probe_tool(("git",)),
+        "make": probe_tool(("make",)),
+        "valgrind": probe_tool(("valgrind",)),
     }
     for role, probed in tools.items():
         if probed is None:
@@ -688,6 +714,15 @@ def main(argv: list[str] | None = None) -> int:
             print_status("liboqs library", False, f"{details['path']}: {diagnostic}")
         else:
             print_status("liboqs library", False, diagnostic)
+    native_ok, native_diagnostic, native_details = inspect_native(
+        native_dir, Path(__file__).resolve()
+    )
+    if native_ok:
+        print_status(
+            "libmceliece library", True, str(native_details["mceliece_path"])
+        )
+    else:
+        print_status("libmceliece library", False, native_diagnostic)
     if source_stamp_matches(source_dir):
         log(
             f"[--] local artifacts: pinned source in {source_dir} is reusable; "
@@ -709,6 +744,10 @@ def main(argv: list[str] | None = None) -> int:
             failures += 1
         if not library_ok:
             log("[!!] no verified liboqs library: run the bootstrap without "
+                "--check to provision it")
+            failures += 1
+        if not native_ok:
+            log("[!!] no verified libmceliece backend: run the bootstrap without "
                 "--check to provision it")
             failures += 1
         log(
@@ -738,6 +777,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         library_details = details
 
+    # Install build-time Python modules before configuring libmceliece, whose
+    # instruction-set checks use the same interpreter as this bootstrap.
     if not packages_ok:
         install_python_packages(root)
         packages = check_python_packages(root)
@@ -755,12 +796,21 @@ def main(argv: list[str] | None = None) -> int:
             )
         log("[ok] Python dependencies installed from requirements.txt")
 
+    if not native_ok:
+        provision_native(
+            native_dir,
+            downloads_dir,
+            args.parallel,
+            tools,
+            Path(__file__).resolve(),
+        )
+
     lib_dir = Path(str(library_details["path"])).parent
     log("")
     log("Environment ready.")
-    log("Before running the tests or the demo, make the pinned library visible:")
+    log("Before running the tests or the demo, make the pinned libraries visible:")
     log(
-        f'  export LD_LIBRARY_PATH="{lib_dir}'
+        f'  export LD_LIBRARY_PATH="{lib_dir}:{native_library_dir(native_dir)}'
         '${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"'
     )
     log("Then run:")
@@ -778,7 +828,7 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except BootstrapError as error:
+    except (BootstrapError, NativeBootstrapError) as error:
         log(f"[error] {error}")
         sys.exit(1)
     except KeyboardInterrupt:

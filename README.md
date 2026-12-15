@@ -33,19 +33,24 @@ Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 
 ## Dipendenze
 
 - Python 3.12;
-- compilatore C, CMake, Ninja e Git;
+- compilatore C, CMake, Ninja, Git, Make e Valgrind;
+- `capstone` 5.0.6 per i controlli instruction-set del build libmceliece;
 - `cbor2` 6.3.0;
 - `cryptography` 44.0.2;
 - `liboqs-python` 0.16.0.2;
-- shared library `liboqs` con i tre algoritmi necessari.
+- shared library `liboqs` per **sntrup761** e **SLH-DSA**;
+- `libmceliece` 20260622 per **Classic McEliece 6960119 non-`pc`**, con `librandombytes` e `libcpucycles`.
 
-La validazione registrata usa `liboqs` **0.18.0-dev**, commit `b1cbbb105ca2e1822ccbf8e981cd7a966ec23244`. Lo SHA-256 seguente si riferisce all’archivio generato dall’URL immutabile di quel commit:
+La validazione registrata usa `liboqs` **0.18.0-dev**, commit `b1cbbb105ca2e1822ccbf8e981cd7a966ec23244`. Tutti gli archivi sorgente sono immutabili e verificati prima dell’estrazione:
 
-```text
-9562d5d94cbc1a93314382346d418b3da67bce1955a70bad08e55942628a9cae
-```
+| Componente | Versione | SHA-256 |
+| --- | --- | --- |
+| liboqs | commit `b1cbbb105ca2e1822ccbf8e981cd7a966ec23244` | `9562d5d94cbc1a93314382346d418b3da67bce1955a70bad08e55942628a9cae` |
+| libmceliece | 20260622 | `a30b93fcc51281881a31007c0b82cdfaff532a9d2dba87c7f99760f1f83266b7` |
+| librandombytes | 20240318 | `fae6fb839096e54ce8abb6dc8ae46ed67b02034474e83cbda088eddd2e584641` |
+| libcpucycles | 20260901 | `c914c7275952ed00bb188e1170409c83b61abfd0b828cdb2b5a87275be43344e` |
 
-Il bootstrap scarica esclusivamente l’archivio del commit fissato e ne verifica lo SHA-256 prima dell’estrazione; non dipende dal ramo `main` upstream e qualsiasi mismatch arresta la procedura senza fallback.
+Il bootstrap non dipende da rami upstream mobili e qualsiasi mismatch arresta la procedura senza fallback. Il backend McEliece è separato da liboqs perché OQS ha disabilitato Classic McEliece per default in 0.17 e ne prevede la rimozione in 0.18, salvo cambiamenti; questa è una migrazione di implementazione, non una modifica dell’algoritmo o del protocollo.
 
 In questo snapshot l’identificatore pubblico SLH-DSA è `SLH_DSA_PURE_SHA2_192S`. Il binding 0.16.0.2 segnala un warning perché il numero di versione non coincide con liboqs 0.18.0-dev: i round-trip e tutti i test sono stati eseguiti realmente, ma per la beta occorre fissare una coppia di release ufficialmente compatibili ed eliminare il warning.
 
@@ -70,13 +75,13 @@ python3 bootstrap.py --check  # report the environment status without modifying 
 
 Il bootstrap:
 
-- controlla Python 3.12, un compilatore C, CMake, Ninja e Git; non installa pacchetti di sistema, ma segnala soltanto quelli mancanti;
-- verifica la shared library liboqs locale caricandola e controllandone versione e algoritmi necessari, invece di limitarsi a verificare che un file esista;
-- quando la libreria manca o non è compatibile, scarica l’archivio immutabile del commit fissato, ne verifica lo SHA-256, lo estrae e lo compila con la configurazione CMake minima documentata; qualsiasi mismatch arresta il bootstrap senza fallback su sorgenti diversi;
+- controlla Python 3.12, compilatore C, CMake, Ninja, Git, Make e Valgrind; non installa pacchetti di sistema, ma segnala soltanto quelli mancanti;
+- verifica le shared library locali caricandole e controllando versione/algoritmi liboqs e i tre simboli ELF pubblici `mceliece_kem_6960119_{keypair,enc,dec}` (mappati dalle macro C `mceliece6960119_*`), invece di limitarsi a verificare che dei file esistano;
+- quando una libreria manca o non è compatibile, scarica soltanto gli archivi fissati, ne verifica lo SHA-256, li estrae e compila liboqs con la configurazione CMake minima e libmceliece con il suo flusso upstream; qualsiasi mismatch arresta il bootstrap senza fallback su sorgenti diversi;
 - installa le dipendenze Python da `requirements.txt` soltanto quando una manca o ha una versione diversa;
 - non importa mai `oqs`: `liboqs-python` ha un installer on-demand che potrebbe compilare silenziosamente una liboqs diversa e non fissata in `~/_oqs`, e il bootstrap non deve attivarlo. Per lo stesso motivo, rendere sempre visibile la libreria compilata con `LD_LIBRARY_PATH`, come mostrato sotto, prima di importare `oqs`.
 
-Le esecuzioni ripetute su un ambiente valido non scaricano, configurano o compilano nulla. Le opzioni (`--source-dir`, `--build-dir`, `--downloads-dir`, `--parallel`) usano per default le directory indicate sotto; CI richiama lo stesso entry point con directory sotto `$RUNNER_TEMP`.
+Le esecuzioni ripetute su un ambiente valido non scaricano, configurano o compilano nulla. Le opzioni (`--source-dir`, `--build-dir`, `--native-dir`, `--downloads-dir`, `--parallel`) usano per default le directory indicate sotto; CI richiama lo stesso entry point con directory sotto `$RUNNER_TEMP`.
 
 Artefatti locali non persistenti, tutti gitignored, eliminabili in sicurezza e ricreabili rieseguendo il bootstrap:
 
@@ -84,7 +89,8 @@ Artefatti locali non persistenti, tutti gitignored, eliminabili in sicurezza e r
 | --- | --- | --- |
 | `liboqs/` | sorgenti liboqs estratti al commit fissato | `liboqs/.lateo-bootstrap.json` |
 | `liboqs-build/` | build tree con `lib/liboqs.so.*` | `liboqs-build/.lateo-bootstrap.json` |
-| `downloads/` | archivio dei sorgenti scaricato | — |
+| `native/` | sorgenti/build delle dipendenze McEliece e prefix privato in `native/prefix` | stamp per componente nelle directory sorgente/build |
+| `downloads/` | archivi dei sorgenti scaricati | — |
 
 I file di stamp registrano ciò che è stato predisposto: una modifica del pin, della configurazione CMake o della versione del bootstrap provoca una nuova predisposizione pulita invece del riuso di artefatti obsoleti.
 
@@ -93,7 +99,7 @@ I file di stamp registrano ciò che è stato predisposto: una modifica del pin, 
 Dalla directory del POC, dopo il bootstrap:
 
 ```bash
-export LD_LIBRARY_PATH="$PWD/liboqs-build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$PWD/liboqs-build/lib:$PWD/native/prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 python3 demo.py
 ```
 
@@ -105,7 +111,7 @@ Eseguire i test:
 python3 -m unittest discover -s tests -v
 ```
 
-La suite di questa revisione comprende **82 test**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, vettori end-to-end pubblicati e consumati dai test, scambio bidirezionale, code pairwise, refresh PQ, consegna fuori ordine e drain, limiti di memoria e costo, replay, desincronizzazione, abbandono e registry dei manifest. L’esito canonico della validazione è quello della CI sul commit corrente.
+La suite di questa revisione comprende **84 test**, inclusi determinismo e canonicalità CBOR, ripetibilità di handshake ed envelope con input fissi, vettori end-to-end pubblicati e consumati dai test, scambio bidirezionale, code pairwise, refresh PQ, consegna fuori ordine e drain, limiti di memoria e costo, replay, desincronizzazione, abbandono e registry dei manifest. L’esito canonico della validazione è quello della CI sul commit corrente.
 
 ## Vettori di test
 
@@ -115,7 +121,7 @@ Ogni vettore identifica la propria origine. I vettori standard upstream citano l
 
 ## Test deterministico del protocollo
 
-`Client` e `Session` accettano un argomento keyword-only `test_hooks` al confine del protocollo Python. Se omesso, vengono selezionati i provider di produzione originali: generazione sicura X25519 ed Ed25519, operazioni liboqs per KEM e SLH-DSA e `os.urandom` per materiale delle code e nonce AEAD. Analogamente, `aead_seal()` conserva il default sicuro di un nonce da 12 byte generato con `os.urandom`, pur accettando un nonce esplicito per i test a input fissi. Nessuna sorgente di casualità viene sostituita a livello di processo e i provider di produzione non offrono generazione deterministica delle chiavi.
+`Client` e `Session` accettano un argomento keyword-only `test_hooks` al confine del protocollo Python. Se omesso, vengono selezionati i provider di produzione: generazione sicura X25519 ed Ed25519, liboqs per sntrup761 e SLH-DSA, libmceliece per Classic McEliece e `os.urandom` per materiale delle code e nonce AEAD. Analogamente, `aead_seal()` conserva il default sicuro di un nonce da 12 byte generato con `os.urandom`, pur accettando un nonce esplicito per i test a input fissi. Nessuna sorgente di casualità viene sostituita a livello di processo e i provider di produzione non offrono generazione deterministica delle chiavi.
 
 `ProtocolTestHooks` richiede esplicitamente ogni dipendenza per entropia, nonce, chiavi classiche, KEM e SLH-DSA. I provider deterministici risiedono in `tests/deterministic.py`, fuori dal pacchetto di produzione, così da non poter selezionare accidentalmente una configurazione di produzione parzialmente deterministica. La fixture interna `tests/fixtures/protocol-randomness.json` contiene seed, chiavi, ciphertext, shared secret e firme pubblici e riservati ai test. Non è un formato language-neutral stabile e non deve mai essere usata come materiale chiave o configurazione di un client reale.
 
@@ -128,7 +134,8 @@ L’adapter delle fixture riproduce keypair KEM, incapsulamenti e firme SLH-DSA 
 ### Copertura e limiti
 
 - `tests/test_determinism.py` esegue due client e due sessioni nuovi a partire dagli stessi input fissi. Confronta codifiche di bundle e link, transcript dell’handshake e catene iniziali, buste init e ready, sei messaggi per direzione, eventi DH e PQ del ratchet e stato finale speculare. Queste asserzioni coprono composizione del protocollo e transizioni di stato deterministiche, non una verifica crittografica indipendente.
-- Decapsulamento KEM reale e verifica SLH-DSA in quello scenario restano controlli liboqs-dipendenti del materiale registrato e non sostituiscono nuovi round-trip delle primitive.
+- Decapsulamento KEM reale e verifica SLH-DSA in quello scenario restano controlli dipendenti dai backend del materiale registrato e non sostituiscono nuovi round-trip delle primitive.
+- `tests/test_mceliece_backend.py` verifica un round-trip libmceliece fresco con le dimensioni esatte e decapsula tutti i tre ciphertext McEliece pubblicati in handshake e ratchet attivo, richiedendo gli stessi shared secret registrati con liboqs. I manifest non sono stati riregistrati né modificati.
 - `tests/test_poc.py` resta la suite di integrazione separata con primitive reali: ogni esecuzione genera chiavi e firme nuove, esegue nuovi incapsulamenti e decapsulamenti KEM, usa nonce sicuri e scambia messaggi attraverso il relay HTTP reale.
 - `tests/test_vectors.py` ora fornisce direttamente i nonce AEAD invece di applicare monkeypatch a `os.urandom`.
 - I vettori handshake pubblicati in `test-vectors/robust/handshake-v1.json` riproducono l’intero handshake attraverso gli stessi hook e il relay reale su un indirizzo loopback fissato; `tests/test_handshake_vectors.py` consuma ogni voce, positiva e negativa.
@@ -139,7 +146,7 @@ L’adapter delle fixture riproduce keypair KEM, incapsulamenti e firme SLH-DSA 
 
 Il workflow [CI](.github/workflows/ci.yml) viene eseguito su ogni `push` e `pull_request` con Ubuntu 24.04 e Python 3.12. Dopo aver installato gli strumenti di build, richiama lo stesso `bootstrap.py` dell'ambiente locale con le directory sotto `$RUNNER_TEMP`, esegue tutti i test e infine avvia `python3 demo.py`: la configurazione locale e quella di CI non divergono.
 
-Sorgente, archivi e build di liboqs restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo.
+Sorgenti, archivi e build nativi restano nella directory temporanea del runner e non vengono caricati artefatti. Il warning di compatibilità liboqs/liboqs-python resta visibile nei log dei test e della demo. La CI non esegue `mceliece-fulltest`: round-trip, simboli e vettori pubblicati sono verificati, ma il supporto upstream completo richiede la sua suite dedicata. Questa resta una limitazione accettata del POC e un gate esplicito prima della beta, non un’asserzione di validazione indipendente.
 
 ## Test inclusi
 
@@ -166,12 +173,14 @@ Sorgente, archivi e build di liboqs restano nella directory temporanea del runne
 lateo_poc/
 ├── __init__.py
 ├── crypto_core.py   # primitive, combiner, AEAD, padding
+├── mceliece.py      # adapter ctypes per libmceliece 6960119 non-pc
 ├── serialization.py # CBOR del protocollo e JSON amministrativo separati
 ├── merkle.py        # lotti OPK e percorsi di autenticazione
 ├── relay.py         # directory e code HTTP in memoria
 └── client.py        # identità, handshake, sessioni e ratchet
 demo.py              # scenario Alice/Bob
-bootstrap.py         # bootstrap idempotente dell'ambiente (liboqs e dipendenze)
+bootstrap.py         # entry point idempotente dell'ambiente
+native_bootstrap.py  # pin e build delle dipendenze native McEliece
 requirements.txt
 AGENTS.md            # regole operative per contributori e agenti
 ROADMAP.md           # workstream e criteri di release
@@ -185,6 +194,7 @@ tests/
 ├── test_determinism.py
 ├── test_handshake_vectors.py  # consumer dei vettori handshake pubblicati
 ├── test_manifest_registry.py  # inventario e digest dei manifest
+├── test_mceliece_backend.py   # round-trip e vettori McEliece esistenti
 ├── test_poc.py
 ├── test_ratchet_state_machine.py
 ├── test_ratchet_vectors.py    # consumer dei vettori ratchet pubblicati
@@ -210,7 +220,7 @@ Questo POC non chiude le questioni aperte della bozza e non va presentato come u
 - niente gruppi, multi-dispositivo, Paranoid, Compliant o HQC;
 - niente verifica formale, analisi side-channel o audit esterno.
 
-Il workstream sul ratchet bounded out-of-order è implementato e revisionato. Il successivo workstream di protocollo riguarda prekey PQ fresche e rotazione; il production-core ADR resta separato. Sequenza operativa, limiti e follow-up sono definiti nella [roadmap](ROADMAP.md) e nel [record di release readiness](docs/ratchet-state-machine-release-readiness.md).
+Il workstream sul ratchet bounded out-of-order è implementato e revisionato. La migrazione McEliece a libmceliece è il workstream engineering corrente e non cambia protocollo o vettori. Il successivo workstream di protocollo riguarda prekey PQ fresche e rotazione, con design review separata; il production-core ADR resta separato. Sequenza operativa, limiti e follow-up sono definiti nella [roadmap](ROADMAP.md) e nel [record di release readiness](docs/ratchet-state-machine-release-readiness.md).
 
 ## Licenza
 
