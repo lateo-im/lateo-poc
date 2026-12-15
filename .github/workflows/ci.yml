@@ -24,24 +24,24 @@ jobs:
       - name: Installa gli strumenti di build
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential cmake ninja-build libssl-dev
+          sudo apt-get install --yes --no-install-recommends build-essential cmake ninja-build libssl-dev valgrind python3-capstone
 
-      # The pinned liboqs commit, the source archive checksum and the minimal
-      # CMake configuration live in bootstrap.py and in the README; the CI
-      # reuses the same entry point as the local environment.
-      - name: Bootstrap dell'ambiente POC (liboqs e dipendenze Python)
+      # All native source pins, archive checksums and build recipes live in the
+      # same bootstrap entry point used by local development.
+      - name: Bootstrap dell'ambiente POC (backend nativi e dipendenze Python)
         run: |
           python3 bootstrap.py \
             --source-dir "$RUNNER_TEMP/liboqs" \
             --build-dir "$RUNNER_TEMP/liboqs-build" \
+            --native-dir "$RUNNER_TEMP/native" \
             --downloads-dir "$RUNNER_TEMP/downloads"
 
       - name: Esegui tutti i test
         env:
-          LD_LIBRARY_PATH: ${{ runner.temp }}/liboqs-build/lib
+          LD_LIBRARY_PATH: ${{ runner.temp }}/liboqs-build/lib:${{ runner.temp }}/native/prefix/lib
         run: python3 -m unittest discover -s tests -v
 
       - name: Esegui la demo end-to-end
         env:
-          LD_LIBRARY_PATH: ${{ runner.temp }}/liboqs-build/lib
+          LD_LIBRARY_PATH: ${{ runner.temp }}/liboqs-build/lib:${{ runner.temp }}/native/prefix/lib
         run: python3 demo.py

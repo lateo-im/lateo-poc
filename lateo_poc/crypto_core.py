@@ -1,7 +1,7 @@
 """Lateo POC — primitive crittografiche del profilo ROBUST.
 
-Dipendenze: cryptography (X25519, Ed25519, ChaCha20-Poly1305, HKDF) e
-liboqs-python (sntrup761, Classic-McEliece-6960119, SLH-DSA).
+Dipendenze: cryptography (X25519, Ed25519, ChaCha20-Poly1305, HKDF),
+liboqs-python (sntrup761 e SLH-DSA) e libmceliece (Classic-McEliece-6960119).
 
 Deviazione POC dalla bozza: SHA-512 troncato a 256 bit per H256. Le strutture
 del protocollo sono serializzate in CBOR deterministico RFC 8949. Non usare
@@ -17,6 +17,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 import oqs
 
+from .mceliece import ALG_ID as MCELIECE_ALG_ID
+from .mceliece import LibMcEliece6960119
 from .serialization import protocol_dumps
 
 BLOCK = 4096
@@ -143,11 +145,14 @@ class EdSig:
 
 
 class Kem:
-    """Wrapper liboqs per i KEM del profilo ROBUST."""
+    """KEM del profilo ROBUST, con backend selezionato per identificatore."""
 
     def __init__(self, alg: str, secret_key: bytes | None = None):
         self.alg = alg
-        self._kem = oqs.KeyEncapsulation(alg, secret_key)
+        if alg == MCELIECE_ALG_ID:
+            self._kem = LibMcEliece6960119(secret_key)
+        else:
+            self._kem = oqs.KeyEncapsulation(alg, secret_key)
         self.pk = None
         self.sk = secret_key
 
