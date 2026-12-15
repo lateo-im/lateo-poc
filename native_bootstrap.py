@@ -274,9 +274,9 @@ def verify_native(native_dir: Path) -> tuple[bool, list[str], dict[str, object]]
         getattr(randombytes, "randombytes_internal_void_voidstar_longlong")
         mceliece = ctypes.CDLL(str(mceliece_path))
         for symbol in (
-            "mceliece6960119_keypair",
-            "mceliece6960119_enc",
-            "mceliece6960119_dec",
+            "mceliece_kem_6960119_keypair",
+            "mceliece_kem_6960119_enc",
+            "mceliece_kem_6960119_dec",
         ):
             getattr(mceliece, symbol)
     except (OSError, AttributeError) as exc:

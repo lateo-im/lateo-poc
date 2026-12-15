@@ -76,7 +76,7 @@ python3 bootstrap.py --check  # report the environment status without modifying 
 Il bootstrap:
 
 - controlla Python 3.12, compilatore C, CMake, Ninja, Git, Make e Valgrind; non installa pacchetti di sistema, ma segnala soltanto quelli mancanti;
-- verifica le shared library locali caricandole e controllando versione/algoritmi liboqs e i tre simboli pubblici `mceliece6960119_{keypair,enc,dec}`, invece di limitarsi a verificare che dei file esistano;
+- verifica le shared library locali caricandole e controllando versione/algoritmi liboqs e i tre simboli ELF pubblici `mceliece_kem_6960119_{keypair,enc,dec}` (mappati dalle macro C `mceliece6960119_*`), invece di limitarsi a verificare che dei file esistano;
 - quando una libreria manca o non è compatibile, scarica soltanto gli archivi fissati, ne verifica lo SHA-256, li estrae e compila liboqs con la configurazione CMake minima e libmceliece con il suo flusso upstream; qualsiasi mismatch arresta il bootstrap senza fallback su sorgenti diversi;
 - installa le dipendenze Python da `requirements.txt` soltanto quando una manca o ha una versione diversa;
 - non importa mai `oqs`: `liboqs-python` ha un installer on-demand che potrebbe compilare silenziosamente una liboqs diversa e non fissata in `~/_oqs`, e il bootstrap non deve attivarlo. Per lo stesso motivo, rendere sempre visibile la libreria compilata con `LD_LIBRARY_PATH`, come mostrato sotto, prima di importare `oqs`.

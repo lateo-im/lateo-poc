@@ -24,12 +24,12 @@ def _library() -> ctypes.CDLL:
             "documented LD_LIBRARY_PATH before importing lateo_poc"
         ) from exc
     pointer = ctypes.c_void_p
-    library.mceliece6960119_keypair.argtypes = [pointer, pointer]
-    library.mceliece6960119_keypair.restype = None
-    library.mceliece6960119_enc.argtypes = [pointer, pointer, pointer]
-    library.mceliece6960119_enc.restype = ctypes.c_int
-    library.mceliece6960119_dec.argtypes = [pointer, pointer, pointer]
-    library.mceliece6960119_dec.restype = ctypes.c_int
+    library.mceliece_kem_6960119_keypair.argtypes = [pointer, pointer]
+    library.mceliece_kem_6960119_keypair.restype = None
+    library.mceliece_kem_6960119_enc.argtypes = [pointer, pointer, pointer]
+    library.mceliece_kem_6960119_enc.restype = ctypes.c_int
+    library.mceliece_kem_6960119_dec.argtypes = [pointer, pointer, pointer]
+    library.mceliece_kem_6960119_dec.restype = ctypes.c_int
     return library
 
 
@@ -52,7 +52,7 @@ class LibMcEliece6960119:
     def generate_keypair(self) -> bytes:
         public_key = ctypes.create_string_buffer(PUBLIC_KEY_BYTES)
         secret_key = ctypes.create_string_buffer(SECRET_KEY_BYTES)
-        self._lib.mceliece6960119_keypair(public_key, secret_key)
+        self._lib.mceliece_kem_6960119_keypair(public_key, secret_key)
         self._public_key = public_key.raw
         self._secret_key = secret_key.raw
         return self._public_key
@@ -66,7 +66,7 @@ class LibMcEliece6960119:
         public = _input_buffer(public_key, PUBLIC_KEY_BYTES, "McEliece public key")
         ciphertext = ctypes.create_string_buffer(CIPHERTEXT_BYTES)
         shared_secret = ctypes.create_string_buffer(SHARED_SECRET_BYTES)
-        result = self._lib.mceliece6960119_enc(ciphertext, shared_secret, public)
+        result = self._lib.mceliece_kem_6960119_enc(ciphertext, shared_secret, public)
         if result != 0:
             raise ValueError("libmceliece rejected the public key encoding")
         return ciphertext.raw, shared_secret.raw
@@ -81,7 +81,7 @@ class LibMcEliece6960119:
             ciphertext, CIPHERTEXT_BYTES, "McEliece ciphertext"
         )
         shared_secret = ctypes.create_string_buffer(SHARED_SECRET_BYTES)
-        result = self._lib.mceliece6960119_dec(
+        result = self._lib.mceliece_kem_6960119_dec(
             shared_secret, ciphertext_buffer, secret_key
         )
         if result != 0:
