@@ -16,9 +16,10 @@ The test-vector and reproducibility workstream is complete and released:
 - The release is tagged `poc-0.3.0` on merge commit `2c40c0b` with English
   release notes.
 
-## Implemented: ratchet state-machine hardening
+## Release: `poc-0.4.0` — ratchet state-machine hardening
 
-The ratchet state-machine workstream is implemented and reviewed:
+The ratchet state-machine workstream is implemented, reviewed, and approved for
+release:
 
 - PRs #17, #19, and #20 approved the design and its resource, terminal-state,
   and Q1–Q5 decisions in
@@ -29,14 +30,19 @@ The ratchet state-machine workstream is implemented and reviewed:
 - PR #24 resolved the post-merge review finding in the aggregate `poll()` test.
   Final code commit `ffd8cf83e569868fb1d70b34a9e1a0b620d8b1fc` passed
   post-merge CI with the 82-test suite and demo.
+- PR #26 merged the documentation closeout and passed post-merge CI in
+  [run 49289488654](https://github.com/lateo-im/lateo-poc/actions/runs/49289488654).
+- PR #30 replaced the moving-branch liboqs download with the immutable pinned
+  commit archive and passed post-merge CI in
+  [run 49430733562](https://github.com/lateo-im/lateo-poc/actions/runs/49430733562).
 - Accumulated limitations and the release gate are recorded in
-  [`docs/ratchet-state-machine-release-readiness.md`](docs/ratchet-state-machine-release-readiness.md);
-  the [English release notes](docs/ratchet-state-machine-release-notes.md)
-  remain a draft.
+  [`docs/ratchet-state-machine-release-readiness.md`](docs/ratchet-state-machine-release-readiness.md).
+  The [English release notes](docs/ratchet-state-machine-release-notes.md) and
+  release publication are tracked by issue #27 under milestone `poc-0.4.0`.
 
-The release version and milestone are undecided. Before any user-approved tag,
-the documentation closeout must merge and CI must pass on the exact resulting
-release-candidate commit. No release or tag is implied by this status.
+The `poc-0.4.0` tag and GitHub release target the exact release-finalization
+merge commit once its clean-checkout CI passes. Release finalization changes no
+protocol code, tests, or vectors.
 
 ## Subsequent protocol work: fresh PQ prekeys
 
@@ -52,7 +58,7 @@ The future `lateo-im/lateo-core` repository is outside the POC milestone until t
 
 ## Engineering follow-ups without an assigned release yet
 
-- Replace the liboqs moving-branch archive coupling with a reproducible immutable-source strategy and adopt an officially compatible liboqs/liboqs-python release pair before the beta.
+- Adopt an officially compatible liboqs/liboqs-python release pair before the beta; the immutable-source acquisition issue was resolved by PR #30.
 - Consider committing a shared protocol-vector generator if additional protocol manifests are added.
 - Add negative coverage for ready-confirmation replay and forged OPK Merkle authentication paths.
 - Add focused unit tests for bootstrap helpers if the bootstrap grows beyond its current scope.

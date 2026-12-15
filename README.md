@@ -6,7 +6,7 @@ Proof of concept sperimentale della catena end-to-end Lateo: due client, un rela
 
 **Non è software di produzione e non è stato sottoposto ad audit.** Serve a verificare che le scelte del profilo ROBUST possano funzionare insieme con primitive pubbliche e implementazioni esistenti.
 
-Per contribuire, leggere la [guida operativa](AGENTS.md) e la [roadmap](ROADMAP.md). Le revisioni delle PR e le decisioni sui follow-up sono registrate nei documenti di release readiness di [`poc-0.3.0`](docs/poc-0.3.0-release-readiness.md) e del [workstream sul ratchet](docs/ratchet-state-machine-release-readiness.md); per quest’ultimo è disponibile anche la [bozza delle note di rilascio](docs/ratchet-state-machine-release-notes.md).
+Per contribuire, leggere la [guida operativa](AGENTS.md) e la [roadmap](ROADMAP.md). Le revisioni delle PR e le decisioni sui follow-up sono registrate nei documenti di release readiness di [`poc-0.3.0`](docs/poc-0.3.0-release-readiness.md) e del [workstream sul ratchet](docs/ratchet-state-machine-release-readiness.md); per quest’ultimo sono disponibili le [note di rilascio di `poc-0.4.0`](docs/ratchet-state-machine-release-notes.md).
 
 ## Cosa dimostra
 
