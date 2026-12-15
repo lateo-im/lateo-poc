@@ -22,9 +22,8 @@ What the bootstrap does
   script itself never imports the ``oqs`` package: liboqs-python has an
   on-demand installer that would silently build a different, unpinned
   liboqs into ``~/_oqs``, and the bootstrap must never trigger it.
-* When the library is missing or incompatible, the bootstrap confirms
-  that upstream ``main`` still points at the pinned commit, downloads
-  the documented ``main`` source archive, verifies its documented
+* When the library is missing or incompatible, the bootstrap downloads
+  the immutable archive for the pinned commit, verifies its documented
   SHA-256, extracts it and builds it with the documented minimal CMake
   configuration.  Any mismatch is a hard error: the bootstrap never
   falls back to unverified or different source.
@@ -66,19 +65,19 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-BOOTSTRAP_VERSION = 1
+BOOTSTRAP_VERSION = 2
 
 # Documented liboqs pin: see the "Dipendenze" section of the README.  The
-# recorded validation uses liboqs 0.18.0-dev at this commit, and the
-# SHA-256 is the one of the upstream `main` source archive at that commit.
+# recorded validation uses liboqs 0.18.0-dev at this commit.  The immutable
+# commit URL and archive SHA-256 keep upstream branch movement out of builds.
 LIBOQS_COMMIT = "b1cbbb105ca2e1822ccbf8e981cd7a966ec23244"
 LIBOQS_ARCHIVE_SHA256 = (
-    "91ef582a17b4cdd98ffe69ce2f0415ed3f128961183368a9731dfddd8426f712"
+    "9562d5d94cbc1a93314382346d418b3da67bce1955a70bad08e55942628a9cae"
 )
 LIBOQS_ARCHIVE_URL = (
-    "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/refs/heads/main"
+    "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/"
+    + LIBOQS_COMMIT
 )
-LIBOQS_GIT_REMOTE = "https://github.com/open-quantum-safe/liboqs.git"
 LIBOQS_EXPECTED_VERSION = "0.18.0-dev"
 
 # Public liboqs algorithm names required by the ROBUST profile.
@@ -371,32 +370,6 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def upstream_main_commit() -> str:
-    """Return the commit that upstream liboqs `main` currently points at."""
-    try:
-        proc = subprocess.run(
-            ["git", "ls-remote", LIBOQS_GIT_REMOTE, "refs/heads/main"],
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise BootstrapError(f"cannot query upstream liboqs: {exc}") from exc
-    if proc.returncode != 0:
-        raise BootstrapError(
-            "git ls-remote failed "
-            f"(exit code {proc.returncode}): {proc.stderr.strip()}"
-        )
-    for line in proc.stdout.splitlines():
-        commit, _, ref = line.partition("\t")
-        if ref.strip() == "refs/heads/main":
-            return commit.strip()
-    raise BootstrapError(
-        "git ls-remote did not report refs/heads/main for the liboqs remote"
-    )
-
-
 def download_archive(destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(destination.name + ".part")
@@ -444,14 +417,6 @@ def acquire_source(source_dir: Path, downloads_dir: Path) -> None:
         log(f"[ok] reusing pinned liboqs source in {source_dir}")
         return
     log("[..] provisioning the pinned liboqs source")
-    commit = upstream_main_commit()
-    if commit != LIBOQS_COMMIT:
-        raise BootstrapError(
-            f"upstream liboqs main points at {commit}, not at the pinned "
-            f"{LIBOQS_COMMIT}. The documented source archive no longer "
-            "corresponds to the pin: update the documented pin (README and "
-            "bootstrap.py) instead of building unverified source."
-        )
     archive = downloads_dir / f"liboqs-{LIBOQS_COMMIT}.tar.gz"
     if archive.is_file() and sha256_file(archive) == LIBOQS_ARCHIVE_SHA256:
         log(f"[ok] reusing already downloaded archive {archive}")

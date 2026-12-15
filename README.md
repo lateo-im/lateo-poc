@@ -39,13 +39,13 @@ Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 
 - `liboqs-python` 0.16.0.2;
 - shared library `liboqs` con i tre algoritmi necessari.
 
-La validazione registrata usa `liboqs` **0.18.0-dev**, commit `b1cbbb105ca2e1822ccbf8e981cd7a966ec23244`. Lo SHA-256 seguente si riferisce specificamente all’archivio `refs/heads/main` usato durante la build, non all’archivio generato dall’URL del commit:
+La validazione registrata usa `liboqs` **0.18.0-dev**, commit `b1cbbb105ca2e1822ccbf8e981cd7a966ec23244`. Lo SHA-256 seguente si riferisce all’archivio generato dall’URL immutabile di quel commit:
 
 ```text
-91ef582a17b4cdd98ffe69ce2f0415ed3f128961183368a9731dfddd8426f712
+9562d5d94cbc1a93314382346d418b3da67bce1955a70bad08e55942628a9cae
 ```
 
-Il bootstrap scarica quell’archivio e verifica inoltre che il `main` upstream punti ancora al commit fissato; in caso contrario si arresta richiedendo un nuovo pin.
+Il bootstrap scarica esclusivamente l’archivio del commit fissato e ne verifica lo SHA-256 prima dell’estrazione; non dipende dal ramo `main` upstream e qualsiasi mismatch arresta la procedura senza fallback.
 
 In questo snapshot l’identificatore pubblico SLH-DSA è `SLH_DSA_PURE_SHA2_192S`. Il binding 0.16.0.2 segnala un warning perché il numero di versione non coincide con liboqs 0.18.0-dev: i round-trip e tutti i test sono stati eseguiti realmente, ma per la beta occorre fissare una coppia di release ufficialmente compatibili ed eliminare il warning.
 
@@ -72,7 +72,7 @@ Il bootstrap:
 
 - controlla Python 3.12, un compilatore C, CMake, Ninja e Git; non installa pacchetti di sistema, ma segnala soltanto quelli mancanti;
 - verifica la shared library liboqs locale caricandola e controllandone versione e algoritmi necessari, invece di limitarsi a verificare che un file esista;
-- quando la libreria manca o non è compatibile, conferma che il `main` upstream punti ancora al commit fissato, scarica l’archivio `main` documentato, ne verifica lo SHA-256, lo estrae e lo compila con la configurazione CMake minima documentata; qualsiasi mismatch arresta il bootstrap senza fallback su sorgenti diversi;
+- quando la libreria manca o non è compatibile, scarica l’archivio immutabile del commit fissato, ne verifica lo SHA-256, lo estrae e lo compila con la configurazione CMake minima documentata; qualsiasi mismatch arresta il bootstrap senza fallback su sorgenti diversi;
 - installa le dipendenze Python da `requirements.txt` soltanto quando una manca o ha una versione diversa;
 - non importa mai `oqs`: `liboqs-python` ha un installer on-demand che potrebbe compilare silenziosamente una liboqs diversa e non fissata in `~/_oqs`, e il bootstrap non deve attivarlo. Per lo stesso motivo, rendere sempre visibile la libreria compilata con `LD_LIBRARY_PATH`, come mostrato sotto, prima di importare `oqs`.
 
