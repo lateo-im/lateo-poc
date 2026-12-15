@@ -33,7 +33,8 @@ Nel POC `EPOCH = 3` e `M = 2`, quindi la demo osserva sntrup761 ai messaggi 3 e 
 ## Dipendenze
 
 - Python 3.12;
-- compilatore C, CMake, Ninja, Git, Make e Valgrind; `python3-capstone` è raccomandato dal build upstream;
+- compilatore C, CMake, Ninja, Git, Make e Valgrind;
+- `capstone` 5.0.6 per i controlli instruction-set del build libmceliece;
 - `cbor2` 6.3.0;
 - `cryptography` 44.0.2;
 - `liboqs-python` 0.16.0.2;

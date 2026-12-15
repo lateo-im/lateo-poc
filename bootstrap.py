@@ -108,7 +108,7 @@ STAMP_NAME = ".lateo-bootstrap.json"
 TOOLS_HINT = (
     "install them with your distribution package manager; CI uses: "
     "sudo apt-get install --yes --no-install-recommends "
-    "build-essential cmake ninja-build libssl-dev valgrind python3-capstone"
+    "build-essential cmake ninja-build libssl-dev valgrind"
 )
 
 
@@ -777,15 +777,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         library_details = details
 
-    if not native_ok:
-        provision_native(
-            native_dir,
-            downloads_dir,
-            args.parallel,
-            tools,
-            Path(__file__).resolve(),
-        )
-
+    # Install build-time Python modules before configuring libmceliece, whose
+    # instruction-set checks use the same interpreter as this bootstrap.
     if not packages_ok:
         install_python_packages(root)
         packages = check_python_packages(root)
@@ -802,6 +795,15 @@ def main(argv: list[str] | None = None) -> int:
                 "pip install"
             )
         log("[ok] Python dependencies installed from requirements.txt")
+
+    if not native_ok:
+        provision_native(
+            native_dir,
+            downloads_dir,
+            args.parallel,
+            tools,
+            Path(__file__).resolve(),
+        )
 
     lib_dir = Path(str(library_details["path"])).parent
     log("")

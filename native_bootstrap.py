@@ -270,7 +270,8 @@ def verify_native(native_dir: Path) -> tuple[bool, list[str], dict[str, object]]
     details["mceliece_path"] = str(mceliece_path)
     try:
         randombytes = ctypes.CDLL(str(randombytes_path), mode=ctypes.RTLD_GLOBAL)
-        getattr(randombytes, "randombytes")
+        # randombytes is a public macro in randombytes.h; this is its ELF symbol.
+        getattr(randombytes, "randombytes_internal_void_voidstar_longlong")
         mceliece = ctypes.CDLL(str(mceliece_path))
         for symbol in (
             "mceliece6960119_keypair",

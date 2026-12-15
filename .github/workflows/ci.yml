@@ -24,7 +24,7 @@ jobs:
       - name: Installa gli strumenti di build
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential cmake ninja-build libssl-dev valgrind python3-capstone
+          sudo apt-get install --yes --no-install-recommends build-essential cmake ninja-build libssl-dev valgrind
 
       # All native source pins, archive checksums and build recipes live in the
       # same bootstrap entry point used by local development.
