@@ -220,7 +220,7 @@ Questo POC non chiude le questioni aperte della bozza e non va presentato come u
 - niente gruppi, multi-dispositivo, Paranoid, Compliant o HQC;
 - niente verifica formale, analisi side-channel o audit esterno.
 
-Il workstream sul ratchet bounded out-of-order è implementato e revisionato. La migrazione McEliece a libmceliece è il workstream engineering corrente e non cambia protocollo o vettori. Il successivo workstream di protocollo riguarda prekey PQ fresche e rotazione, con design review separata; il production-core ADR resta separato. Sequenza operativa, limiti e follow-up sono definiti nella [roadmap](ROADMAP.md) e nel [record di release readiness](docs/ratchet-state-machine-release-readiness.md).
+Il workstream sul ratchet bounded out-of-order è implementato e revisionato. La migrazione McEliece a libmceliece è completata con CI verde su `main` e non ha modificato protocollo o vettori. Il successivo workstream di protocollo riguarda prekey PQ fresche e rotazione, con design review separata prima dell’implementazione; il production-core ADR resta separato. Sequenza operativa, limiti e follow-up sono definiti nella [roadmap](ROADMAP.md) e nel [record di release readiness](docs/ratchet-state-machine-release-readiness.md).
 
 ## Licenza
 
