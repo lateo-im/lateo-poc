@@ -52,7 +52,7 @@ Issue #31 and PR #32 replaced only the Classic McEliece implementation backend w
 
 After the backend migration, design and implement fresh post-quantum prekeys, epoch rotation, and lifecycle rules required by the intended forward-secrecy design. The current POC reuses bundle KEM keys for ratchet refreshes and must not be presented as the final PQ forward-secrecy construction.
 
-This workstream requires explicit protocol design review before implementation. Any changes to the wire format, transcript, prekey lifecycle, or profile parameters belong to the canonical protocol repository as well as the POC.
+Canonical design review is tracked by `lateo-im/lateo#3`; the POC alignment and test-vector plan is documented in [`docs/fresh-pq-prekeys-alignment.md`](docs/fresh-pq-prekeys-alignment.md) under issue #35, and implementation is tracked by the blocked issue #36. No implementation may start until the canonical design and its explicit decisions are approved. Any changes to the wire format, transcript, prekey lifecycle, or profile parameters belong to the canonical protocol repository as well as the POC; no release or milestone is assigned.
 
 ## Production-core ADR
 
