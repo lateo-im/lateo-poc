@@ -314,8 +314,8 @@ authorized action after this documentation PR is review of the canonical design.
   retransmission, automatic bundle rotation, metadata minimization, and
   production-core work remain separate follow-ups.
 - **Deferred — v1 initiator binding:** the same initiator identity/baseline
-  gap exists in the frozen v1 handshake; its separate canonical follow-up issue
-  is not fixed in this workstream.
+  gap exists in the frozen v1 handshake; its separate canonical follow-up
+  `lateo-im/lateo#5` is not fixed in this workstream.
 - **Accepted POC limitation — PCS window:** after recipient state compromise,
   delayed PCS is bounded in boundaries (`2*PREKEY_BATCH_SIZE`) and only
   conditionally in time; threat-model assumption 1 and FS/PCS rows must be
